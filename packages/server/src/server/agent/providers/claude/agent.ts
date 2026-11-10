@@ -6478,28 +6478,11 @@ class ClaudeAgentSession implements AgentSession {
     history: ClaudeReplayHistory,
     providerSubagentEvents: Extract<AgentStreamEvent, { type: "provider_subagent" }>[],
   ): Promise<ClaudeReplayOwnership> {
-    const sidecarToolCallIdsByTaskId = new Map<string, string>();
-    for (const { agentId, meta } of history.subagents) {
-      const toolCallId = meta?.toolUseId?.trim();
-      if (toolCallId) sidecarToolCallIdsByTaskId.set(agentId, toolCallId);
-    }
-    const parentFacts = await readClaudeReplayParentFacts(
-      history.parentEntries,
-      sidecarToolCallIdsByTaskId,
-    );
+    const parentFacts = history.parentFacts;
 
-    // Replay produces the same observations the live task protocol produces, then folds them
-    // with the same function, so identity and status are derived once for both paths.
-    const subagents = [];
-    for (const subagent of history.subagents) {
-      subagents.push({
-        ...subagent,
-        parentFacts: await readClaudeReplayParentFacts(
-          subagent.entries,
-          sidecarToolCallIdsByTaskId,
-        ),
-      });
-    }
+    // Indexing already collected ownership facts from every source. Replay only the
+    // visible payloads here so large transcripts are not scanned a second time.
+    const subagents = history.subagents;
     const subagentReplay = await observeReplaySubagents({
       subagents,
       parent: parentFacts,
