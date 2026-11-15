@@ -61,7 +61,12 @@ import {
 } from "./model-manifest.js";
 import { expandTilde } from "../../../../utils/path.js";
 import { parsePartialJsonObject } from "./partial-json.js";
-import { withClaudeReplayHistory, type ClaudeReplayHistory } from "./transcript-history.js";
+import {
+  withClaudeReplayHistory,
+  readClaudeTranscriptPage,
+  type ClaudeReplayHistory,
+} from "./transcript-history.js";
+import { ClaudeReplayFacts } from "./subagents/replay-facts.js";
 import { ClaudeSidechainTracker } from "./sidechain-tracker.js";
 import { readClaudeSubagentHandback } from "./subagent-handback.js";
 import { ClaudeTaskState } from "./task-state.js";
@@ -1901,6 +1906,7 @@ export class ClaudeAgentClient implements AgentClient {
     handle: AgentPersistenceHandle,
     overrides?: Partial<AgentSessionConfig>,
     launchContext?: AgentLaunchContext,
+    options?: import("../../agent-sdk-types.js").AgentResumeSessionOptions,
   ): Promise<AgentSession> {
     const metadata = coerceSessionMetadata(handle.metadata);
     const merged: Partial<AgentSessionConfig> = { ...metadata, ...overrides };
@@ -1927,13 +1933,8 @@ export class ClaudeAgentClient implements AgentClient {
       checkMcpServersLaunchVersion: (launch) => this.checkMcpServersLaunchVersion(launch),
       rewindSdk: this.rewindSdk,
     });
-    try {
-      await session.ensureHistoryReady();
-      return session;
-    } catch (error) {
-      await session.close();
-      throw error;
-    }
+    if (options?.purpose !== "history") await session.ensureHistoryReady();
+    return session;
   }
 
   async getCatalogCacheKey(_options: FetchCatalogOptions): Promise<string> {
@@ -2728,6 +2729,7 @@ class ClaudeAgentSession implements AgentSession {
   private historyPending = false;
   // Clears back to null when a transcript read fails so a retry re-reads from disk.
   private historyReady: Promise<void> | null = null;
+  private hasPagedHistory = false;
   private historySessionId: string | null = null;
   private replayingHistory = false;
   private turnState: TurnState = "idle";
@@ -3560,7 +3562,7 @@ class ClaudeAgentSession implements AgentSession {
       "provider.claude.session_close.start",
     );
     this.closed = true;
-    await this.historyReady?.catch(() => {});
+    await this.historyReady;
     this.rejectAllPendingPermissions(new Error("Claude session closed"));
     // AgentManager settles the run after runtime release. Preserve cleanup records
     // without reporting this closure as an explicit turn cancellation.
@@ -3627,6 +3629,15 @@ class ClaudeAgentSession implements AgentSession {
   }
 
   async listCommands(): Promise<AgentSlashCommand[]> {
+    // Opening a cold chat may already have a readable paged tail while the full
+    // Claude transcript is still replaying. supportedCommands() rides the
+    // provider query and would otherwise wait behind that replay until the
+    // client's command request times out. The built-in rewind command is safe
+    // to expose immediately; a later request after history settles discovers
+    // the complete command set.
+    if (this.replayingHistory || (this.historySessionId && !this.historyReady)) {
+      return [REWIND_COMMAND];
+    }
     const q = await this.ensureQuery();
     const commands = await q.supportedCommands();
     const commandMap = new Map<string, AgentSlashCommand>();
@@ -6381,20 +6392,49 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
+  async readHistoryPage(input: { cursor?: string; limit: number }) {
+    if (!this.historySessionId || this.historyReady) return null;
+    const file = await this.resolveHistoryPath(this.historySessionId);
+    if (!file || !(await transcriptExists(file))) return null;
+    const page = await readClaudeTranscriptPage(
+      file,
+      input,
+      (entry) =>
+        entry.type === "user" &&
+        !isSyntheticHistoryUserEntry(entry) &&
+        !isToolResultUserEntry(entry),
+    );
+    // Each page converts forwards in an isolated replay. A failed page cannot mutate the
+    // session's tool, task, rewind, or full-history caches, and retrying a cursor is safe.
+    const replay = new ClaudeAgentSession(this.config, {
+      logger: this.logger,
+      resolveBinary: this.resolveBinary,
+      runtimeSettings: this.runtimeSettings,
+      launchEnv: this.launchEnv,
+    });
+    const facts = new ClaudeReplayFacts();
+    for (const entry of page.entries) facts.observe(entry);
+    const entries: PersistedTimelineEntry[] = [];
+    for (const entry of page.entries) {
+      await replay.ingestPersistedHistoryEntry(entry, entries, {
+        restoredIds: new Set(),
+        toolOwners: new Map(),
+        subagentToolCalls: facts.snapshot().toolCalls,
+      });
+    }
+    this.hasPagedHistory = true;
+    return { entries, nextCursor: page.nextCursor };
+  }
+
   ensureHistoryReady(): Promise<void> {
     if (!this.historyReady) {
-      if (!this.historySessionId) {
-        this.historyReady = Promise.resolve();
-      } else {
-        const load = this.loadPersistedHistory(this.historySessionId);
-        const pending = load.catch((error) => {
-          if (this.historyReady === pending) {
-            this.historyReady = null;
-          }
-          throw error;
-        });
-        this.historyReady = pending;
-      }
+      this.historyReady = this.historySessionId
+        ? this.loadPersistedHistory(this.historySessionId)
+        : Promise.resolve();
+      const pending = this.historyReady;
+      void pending.catch(() => {
+        if (this.historyReady === pending) this.historyReady = null;
+      });
     }
     return this.historyReady;
   }
@@ -6406,6 +6446,8 @@ class ClaudeAgentSession implements AgentSession {
       this.taskState.reset();
       historyPath = await this.resolveHistoryPath(sessionId);
       if (!historyPath || !(await transcriptExists(historyPath))) {
+        if (this.hasPagedHistory)
+          throw new Error("Claude transcript disappeared during history loading");
         this.logger.info(
           { sessionId, cwd: this.config.cwd, historyPath },
           "No Claude transcript to load history from",
@@ -6446,7 +6488,16 @@ class ClaudeAgentSession implements AgentSession {
         { err: error, sessionId, historyPath },
         "Failed to load Claude history from transcript",
       );
-      throw error;
+      if (this.hasPagedHistory) {
+        // A failed full replay must leave the manager's readable tail intact and be retryable.
+        this.persistedHistory = [];
+        this.persistedProviderSubagentEvents = [];
+        this.toolUseCache.clear();
+        this.userMessageIds = [];
+        this.emittedUserMessageIds.clear();
+        this.rewindTurnAnchors.length = 0;
+        throw error;
+      }
     } finally {
       this.replayingHistory = false;
     }

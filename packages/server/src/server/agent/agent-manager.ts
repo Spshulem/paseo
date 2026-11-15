@@ -692,6 +692,7 @@ export interface WaitForAgentResult {
 
 export interface WaitForAgentStartOptions {
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export type AttentionState =
@@ -850,6 +851,11 @@ export type ManagedAgent =
   | ManagedAgentRunning
   | ManagedAgentError
   | ManagedAgentClosed;
+
+interface CachedAgentTimeline {
+  agent: ManagedAgent;
+  timeline: AgentTimelineFetchResult;
+}
 
 export interface AgentMetricsSnapshot {
   total: number;
@@ -1345,6 +1351,11 @@ export class AgentManager {
   private readonly agentRegistrationTasks = new Set<Promise<void>>();
   private readonly inFlightAgentCloses = new Map<string, Promise<void>>();
   private readonly historySessions = new WeakSet<AgentSession>();
+  private readonly pagedHistory = new WeakMap<
+    AgentSession,
+    { nextCursor: string | null; seen: Set<string> }
+  >();
+  private readonly historyOperationTails = new Map<string, Promise<unknown>>();
   private readonly reloadedSessionCloses = new WeakMap<AgentSession, Promise<void>>();
   private readonly runtimeCleanupIdentities = new WeakMap<
     AgentSession,
@@ -2235,14 +2246,16 @@ export class AgentManager {
   }
 
   async getTimelineRows(id: string): Promise<AgentTimelineRow[]> {
-    await this.requireHistory(id);
-    return await this.timeline.readRows({ agentId: id });
-  }
-
-  /** The agent's active prompt rows and timeline head, without its replies or tool output. */
-  async getTimelinePrompts(id: string): Promise<TimelinePrompts> {
-    await this.requireHistory(id);
-    return await this.timeline.readPrompts({ agentId: id });
+    const agent = this.requireAgent(id);
+    if (agent.session && this.pagedHistory.has(agent.session))
+      await this.hydrateTimelineFromProvider(id);
+    if (this.durableTimelineStore) {
+      return projectTimelineRows({
+        rows: await this.durableTimelineStore.getCommittedRows(id),
+        mode: "projected",
+      }).map((entry) => Object.assign({ seq: entry.seqEnd }, entry));
+    }
+    return this.timelineStore.getRows(id);
   }
 
   /** The timeline head of a loaded agent, or null when this agent is not loaded. Never loads. */
@@ -2259,9 +2272,149 @@ export class AgentManager {
     return await this.timeline.fetch({ agentId: id }, options);
   }
 
-  async listProviderSubagents(parentAgentId: string): Promise<ProviderSubagentDescriptor[]> {
-    this.requirePublicParent(parentAgentId);
-    return await this.providerSubagents.list(parentAgentId);
+  /** History reads are serialized independently of lifecycle mutations; close waits for this lane. */
+  private async runHistoryOperation<T>(id: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.historyOperationTails.get(id);
+    const task = (async () => {
+      await previous?.catch(() => undefined);
+      return operation();
+    })();
+    this.historyOperationTails.set(id, task);
+    try {
+      return await task;
+    } finally {
+      if (this.historyOperationTails.get(id) === task) this.historyOperationTails.delete(id);
+    }
+  }
+
+  fetchCachedTimeline(id: string, options?: AgentTimelineFetchOptions): CachedAgentTimeline | null {
+    const agent = this.getAgent(id);
+    if (!agent?.session) return null;
+    const coverage = this.pagedHistory.get(agent.session);
+    if (!agent.historyPrimed && (!coverage || options?.limit === 0)) return null;
+    const page = this.fetchTimeline(id, options);
+    if (!agent.historyPrimed && page.rows.length === 0 && coverage?.nextCursor !== null)
+      return null;
+    // Capture both without yielding. Promotion can hold the lifecycle lane while replaying
+    // history; a reader must not enter that lane just to return an existing immutable page.
+    return {
+      agent,
+      timeline: { ...page, hasOlder: page.hasOlder || coverage?.nextCursor != null },
+    };
+  }
+
+  async fetchTimelinePage(
+    id: string,
+    options?: AgentTimelineFetchOptions,
+  ): Promise<AgentTimelineFetchResult> {
+    const cached = this.fetchCachedTimeline(id, options);
+    if (cached) return cached.timeline;
+    return this.runHistoryOperation(id, async () => {
+      const agent = this.requireSessionAgent(id);
+      if (
+        options?.limit === 0 ||
+        !this.historySessions.has(agent.session) ||
+        !agent.session.readHistoryPage
+      ) {
+        await this.hydrateTimelineFromProviderUnlocked(id);
+        return this.fetchTimeline(id, options);
+      }
+      if (agent.historyPrimed) return this.fetchTimeline(id, options);
+      let coverage = this.pagedHistory.get(agent.session);
+      let result = this.fetchTimeline(id, options);
+      // A native page can contain only hidden records. Continue until this request has a row,
+      // reaches the beginning, or fails. Commit each successful page before asking for another.
+      const needsPage = () =>
+        !coverage ||
+        (coverage.nextCursor !== null &&
+          result.rows.length === 0 &&
+          (result.window.minSeq === 0 ||
+            (options?.direction === "before" && options.cursor?.epoch === result.epoch)));
+      while (needsPage()) {
+        const next = await this.readTimelinePage(agent, coverage);
+        if (!next) {
+          await this.hydrateTimelineFromProviderUnlocked(id);
+          return this.fetchTimeline(id, options);
+        }
+        coverage = next;
+        result = this.fetchTimeline(id, options);
+      }
+      return { ...result, hasOlder: result.hasOlder || coverage?.nextCursor != null };
+    });
+  }
+
+  private async readTimelinePage(
+    agent: ActiveManagedAgent,
+    coverage?: { nextCursor: string | null; seen: Set<string> },
+  ) {
+    const cursor = coverage?.nextCursor ?? undefined;
+    const page = await agent.session.readHistoryPage!({ cursor, limit: 100 });
+    if (!page) return null;
+    if (this.agents.get(agent.id) !== agent) throw new Error("Agent changed while reading history");
+    if (
+      page.nextCursor !== null &&
+      (page.nextCursor === cursor || coverage?.seen.has(page.nextCursor))
+    ) {
+      throw new Error("Provider repeated a history cursor");
+    }
+    const entries = page.entries.flatMap((entry) =>
+      projectAgentMessages(entry.item).map((item) => ({
+        timestamp: entry.timestamp,
+        item: limitAgentTimelineItemContent(item),
+      })),
+    );
+    if (!coverage) {
+      // Cold read-only sessions never replace a live writer's rows.
+      this.timelineStore.initialize(agent.id, { nextSeq: 2 ** 40 });
+      for (const entry of entries)
+        this.timelineStore.append(agent.id, entry.item, { timestamp: entry.timestamp });
+      coverage = { nextCursor: page.nextCursor, seen: new Set<string>() };
+      this.pagedHistory.set(agent.session, coverage);
+    } else {
+      this.timelineStore.prepend(agent.id, entries);
+      coverage.nextCursor = page.nextCursor;
+    }
+    if (page.nextCursor !== null) coverage.seen.add(page.nextCursor);
+    return coverage;
+  }
+
+  /**
+   * A paged read-only session hands its readable page to the session that replaces it, and that
+   * session replays provider history once. Replaying before the swap read a large thread twice
+   * before a send could start, because Codex indexes the new session's turns from its own read.
+   * In-flight page reads finish first so the page handed over is complete.
+   */
+  private async settlePagedHistoryReads(
+    agentId: string,
+  ): Promise<{ nextCursor: string | null; seen: Set<string> } | null> {
+    await this.historyOperationTails.get(agentId)?.catch(() => undefined);
+    return this.pagedHistory.get(this.requireSessionAgent(agentId).session) ?? null;
+  }
+
+  /**
+   * The promoted session serves the read-only page until its own replay replaces it with a new
+   * epoch. A failed replay keeps that page readable and retryable; the session stays usable.
+   */
+  private async replayPromotedHistory(input: {
+    agentId: string;
+    session: AgentSession;
+    coverage: { nextCursor: string | null; seen: Set<string> } | null;
+    rehydrateFromDisk: boolean;
+  }): Promise<void> {
+    const { agentId, session, coverage } = input;
+    // A disk rehydrate already discarded the page the read-only session held.
+    if (!coverage || input.rehydrateFromDisk) return;
+    this.pagedHistory.set(session, coverage);
+    try {
+      await this.hydrateTimelineFromProvider(agentId);
+    } catch (error) {
+      this.logger.warn({ err: error, agentId }, "Failed to replay history after promotion");
+    }
+  }
+
+  listProviderSubagents(parentAgentId: string): ProviderSubagentDescriptor[] {
+    this.requirePublicAgent(parentAgentId);
+    return this.providerSubagents.list(parentAgentId);
   }
 
   listAgentBackgroundWork(agentId: string): AgentBackgroundWorkItem[] {
@@ -2583,7 +2736,10 @@ export class AgentManager {
     // settled before the config is prepared, because a history load reads an archived
     // agent whose working directory may be gone.
     const record = this.registry ? await this.registry.get(resolvedAgentId) : null;
-    const purpose = await resolveResumePurpose(record, resumeOptions?.purpose, mergedConfig.cwd);
+    const purpose =
+      resumeOptions?.progressiveHistory && resumeOptions.purpose === "history"
+        ? "history"
+        : await resolveResumePurpose(record, resumeOptions?.purpose, mergedConfig.cwd);
     const currentResumeOptions = { purpose } satisfies AgentResumeSessionOptions;
 
     const launchEnv = record?.launchEnv;
@@ -3390,6 +3546,7 @@ export class AgentManager {
     options?: { rehydrateFromDisk?: boolean; requireVoiceSpeak?: boolean },
   ): Promise<{ agent: ManagedAgent; rewind: RewindSettlement }> {
     this.assertAcceptingAgentRegistrations();
+    const pagedCoverage = await this.settlePagedHistoryReads(agentId);
     let existing = this.requireSessionAgent(agentId);
     if (this.hasInFlightRun(agentId)) {
       await this.cancelAgentRunBefore(agentId, "reload");
@@ -3466,7 +3623,7 @@ export class AgentManager {
 
       // Preserve existing labels and timeline during reload.
       handedToRegistration = true;
-      const registered = this.registerSession(session, storedConfig, agentId, {
+      const registered = await this.registerSession(session, storedConfig, agentId, {
         launchedOptions,
         labels: existing.labels,
         metadata: existing.metadata,
@@ -3486,9 +3643,13 @@ export class AgentManager {
         this.syncAgentMcpTokenAfterLaunch(agentId, providerLaunchConfig);
         return snapshot;
       });
-      return settleRewind
-        ? registered.then((snapshot) => this.settleRewindAfterResume(snapshot))
-        : registered.then((agent) => ({ agent, rewind: "none" as const }));
+      await this.replayPromotedHistory({
+        agentId,
+        session,
+        coverage: pagedCoverage,
+        rehydrateFromDisk,
+      });
+      return registered;
     } catch (error) {
       if (closedExisting) {
         this.emitClosedAgent(closedExisting, { persist: false });
@@ -3779,6 +3940,7 @@ export class AgentManager {
       },
       "agent.manager.close.start",
     );
+    await this.historyOperationTails.get(agentId)?.catch(() => undefined);
     await this.drainSessionEvents(agentId);
     if (canClose && !canClose()) return null;
     // Retain ownership until shutdown succeeds. A failed close may still own a
@@ -3787,8 +3949,13 @@ export class AgentManager {
     await this.drainSessionEvents(agentId);
     await this.cancelRunningProviderSubagents(agentId);
     // close() drops the session's subscribers before the provider could report an empty list.
-    this.clearProviderBackgroundWork(agentId);
-    const closedAgent = await this.prepareAgentForClosure(agent, "agent closed");
+    this.clearBackgroundWork(agentId);
+    const partial = this.pagedHistory.has(agent.session);
+    const closedAgent = this.prepareAgentForClosure(agent, "agent closed");
+    if (partial) {
+      this.pagedHistory.delete(agent.session);
+      this.timelineStore.delete(agentId);
+    }
 
     let persistError: unknown;
     try {
@@ -5914,96 +6081,132 @@ export class AgentManager {
       throw createAbortError(options.signal, "wait_for_agent_start aborted");
     }
 
-    await new Promise<void>((resolvePromise, reject) => {
-      if (options?.signal?.aborted) {
-        reject(createAbortError(options.signal, "wait_for_agent_start aborted"));
-        return;
+    const timeoutAbort = new AbortController();
+    const signal = options?.signal
+      ? AbortSignal.any([timeoutAbort.signal, options.signal])
+      : timeoutAbort.signal;
+    const timeoutMs = options?.timeoutMs;
+    const timeout =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(
+            () =>
+              timeoutAbort.abort(
+                new Error(
+                  `${snapshot.provider} run did not start within ${timeoutMs / 1000} seconds (phase: run start)`,
+                ),
+              ),
+            timeoutMs,
+          );
+    try {
+      await new Promise<void>((resolvePromise, reject) => {
+        if (signal.aborted) {
+          reject(createAbortError(signal, "wait_for_agent_start aborted"));
+          return;
+        }
+
+        let unsubscribe: (() => void) | null = null;
+        let abortHandler: (() => void) | null = null;
+
+        const cleanup = () => {
+          if (unsubscribe) {
+            try {
+              unsubscribe();
+            } catch {
+              // ignore cleanup errors
+            }
+            unsubscribe = null;
+          }
+          if (abortHandler) {
+            try {
+              signal.removeEventListener("abort", abortHandler);
+            } catch {
+              // ignore cleanup errors
+            }
+            abortHandler = null;
+          }
+        };
+
+        const finishOk = () => {
+          cleanup();
+          resolvePromise();
+        };
+
+        const finishErr = (error: unknown) => {
+          cleanup();
+          reject(error);
+        };
+
+        abortHandler = () => finishErr(createAbortError(signal, "wait_for_agent_start aborted"));
+        signal.addEventListener("abort", abortHandler, { once: true });
+
+        const checkCurrentState = () => {
+          const current = this.getAgent(agentId);
+          if (!current) {
+            finishErr(new Error(`Agent ${agentId} not found`));
+            return true;
+          }
+
+          const currentPendingRun = this.runs.getPendingRun(agentId);
+          if (
+            (current.lifecycle === "running" || currentPendingRun?.start.status === "started") &&
+            !current.pendingReplacement
+          ) {
+            finishOk();
+            return true;
+          }
+
+          if (currentPendingRun?.start.status === "failed") {
+            finishErr(new Error(currentPendingRun.start.error));
+            return true;
+          }
+
+          if (current.lifecycle === "error" && !currentPendingRun) {
+            finishErr(new Error(current.lastError ?? `Agent ${agentId} failed to start`));
+            return true;
+          }
+
+          if (
+            !currentPendingRun &&
+            !current.activeForegroundTurnId &&
+            !current.pendingReplacement
+          ) {
+            finishErr(new Error(`Agent ${agentId} run finished before starting`));
+            return true;
+          }
+
+          return false;
+        };
+
+        unsubscribe = this.subscribe(
+          (event) => {
+            if (event.type !== "agent_state" || event.agent.id !== agentId) {
+              return;
+            }
+            checkCurrentState();
+          },
+          { agentId, replayState: false },
+        );
+
+        checkCurrentState();
+      });
+    } catch (error) {
+      if (timeoutAbort.signal.aborted && pendingRun) {
+        // A timed-out observer must not leave an unaccepted prompt queued to start later.
+        // Scope recovery to this run: a newer prompt may have won the foreground lane.
+        await this.runForegroundMutation(agentId, async () => {
+          if (
+            this.runs.getPendingRun(agentId) === pendingRun &&
+            pendingRun.start.status === "pending"
+          ) {
+            await this.cancelAgentRunNow(agentId);
+          }
+        });
       }
-
-      let unsubscribe: (() => void) | null = null;
-      let abortHandler: (() => void) | null = null;
-
-      const cleanup = () => {
-        if (unsubscribe) {
-          try {
-            unsubscribe();
-          } catch {
-            // ignore cleanup errors
-          }
-          unsubscribe = null;
-        }
-        if (abortHandler && options?.signal) {
-          try {
-            options.signal.removeEventListener("abort", abortHandler);
-          } catch {
-            // ignore cleanup errors
-          }
-          abortHandler = null;
-        }
-      };
-
-      const finishOk = () => {
-        cleanup();
-        resolvePromise();
-      };
-
-      const finishErr = (error: unknown) => {
-        cleanup();
-        reject(error);
-      };
-
-      if (options?.signal) {
-        abortHandler = () =>
-          finishErr(createAbortError(options.signal, "wait_for_agent_start aborted"));
-        options.signal.addEventListener("abort", abortHandler, { once: true });
-      }
-
-      const checkCurrentState = () => {
-        const current = this.getAgent(agentId);
-        if (!current) {
-          finishErr(new Error(`Agent ${agentId} not found`));
-          return true;
-        }
-
-        const currentPendingRun = this.runs.getPendingRun(agentId);
-        if (currentPendingRun?.start.status === "failed") {
-          finishErr(new Error(currentPendingRun.start.error));
-          return true;
-        }
-
-        if (
-          (current.lifecycle === "running" || currentPendingRun?.start.status === "started") &&
-          !current.pendingTurnClaim
-        ) {
-          finishOk();
-          return true;
-        }
-
-        if (current.lifecycle === "error" && !currentPendingRun) {
-          finishErr(new Error(current.lastError ?? `Agent ${agentId} failed to start`));
-          return true;
-        }
-
-        if (!currentPendingRun && !current.activeForegroundTurnId && !current.pendingTurnClaim) {
-          finishErr(new Error(`Agent ${agentId} run finished before starting`));
-          return true;
-        }
-
-        return false;
-      };
-
-      unsubscribe = this.subscribe(
-        (event) => {
-          if (event.type !== "agent_state" || event.agent.id !== agentId) {
-            return;
-          }
-          checkCurrentState();
-        },
-        { agentId, replayState: false },
-      );
-
-      checkCurrentState();
-    });
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   async respondToPermission(
@@ -6357,6 +6560,48 @@ export class AgentManager {
   private peekPendingPermission(agent: ManagedAgent): AgentPermissionRequest | null {
     const iterator = agent.pendingPermissions.values().next();
     return iterator.done ? null : iterator.value;
+  }
+
+  /**
+   * Hydrates the runtime timeline from provider history. No-ops if already hydrated.
+   */
+  async hydrateTimelineFromProvider(
+    agentId: string,
+    options?: HydrateTimelineOptions,
+  ): Promise<void> {
+    const agent = this.requireSessionAgent(agentId);
+    if (
+      !options?.force &&
+      !agent.historyPrimed &&
+      this.historySessions.has(agent.session) &&
+      agent.session.readHistoryPage
+    ) {
+      // Establish the displayable tail before an eager auxiliary request starts a full read.
+      await this.fetchTimelinePage(agentId);
+    }
+    await this.runHistoryOperation(agentId, () =>
+      this.hydrateTimelineFromProviderUnlocked(agentId, options),
+    );
+  }
+
+  private async hydrateTimelineFromProviderUnlocked(
+    agentId: string,
+    options?: HydrateTimelineOptions,
+  ): Promise<void> {
+    const agent = this.requireSessionAgent(agentId);
+    const partial = this.pagedHistory.has(agent.session);
+    await this.hydrateTimelineFromLegacyProviderHistory(
+      agent,
+      partial ? { ...options, force: true, broadcastTimeline: false } : options,
+    );
+    if (partial) {
+      this.pagedHistory.delete(agent.session);
+      this.dispatch({
+        type: "timeline_replacement",
+        agentId,
+        epoch: this.timelineStore.getEpoch(agentId),
+      });
+    }
   }
 
   async rewind(agentId: string, messageId: string, mode: RewindMode): Promise<void> {
@@ -7673,6 +7918,170 @@ export class AgentManager {
     }
   }
 
+  private async hydrateTimelineFromLegacyProviderHistory(
+    agent: ActiveManagedAgent,
+    options?: HydrateTimelineOptions,
+  ): Promise<void> {
+    if (agent.historyPrimed && !options?.force) {
+      return;
+    }
+
+    const broadcast = options?.broadcast ?? false;
+    const broadcastTimeline = options?.broadcastTimeline ?? broadcast;
+
+    if (options?.force) {
+      await this.forceHydrateTimelineFromLegacyProviderHistory(
+        agent,
+        typeof broadcast === "function" ? broadcast() : broadcast,
+        typeof broadcastTimeline === "function" ? broadcastTimeline() : broadcastTimeline,
+        this.pagedHistory.has(agent.session),
+      );
+      return;
+    }
+
+    await this.primeTimelineFromLegacyProviderHistory(agent, broadcast);
+  }
+
+  private async forceHydrateTimelineFromLegacyProviderHistory(
+    agent: ActiveManagedAgent,
+    broadcast: boolean,
+    broadcastTimeline: boolean,
+    preserveActivity = false,
+  ): Promise<void> {
+    const historyEvents: Extract<AgentStreamEvent, { type: "timeline" }>[] = [];
+    const providerSubagentEvents: Extract<AgentStreamEvent, { type: "provider_subagent" }>[] = [];
+    for await (const rawEvent of agent.session.streamHistory()) {
+      const event = limitAgentStreamEventContent(rawEvent);
+      if (event.type === "timeline") {
+        for (const item of projectAgentMessages(event.item)) {
+          historyEvents.push({ ...event, item });
+        }
+      } else if (event.type === "provider_subagent") {
+        providerSubagentEvents.push(event);
+      }
+    }
+
+    this.agentStreamCoalescer.flushAndDiscard(agent.id);
+    await this.deleteCommittedTimeline(agent.id);
+    this.timelineStore.delete(agent.id);
+    this.timelineStore.initialize(agent.id, { timestamp: new Date().toISOString() });
+    agent.historyPrimed = true;
+
+    for (const event of this.providerSubagents.deleteParent(agent.id)) {
+      if (broadcast) {
+        this.dispatch({ type: "provider_subagent", event });
+      }
+    }
+    for (const event of providerSubagentEvents) {
+      const update = this.providerSubagents.apply(agent.id, event.provider, event.event);
+      if (broadcast) {
+        this.dispatch({ type: "provider_subagent", event: update });
+      }
+    }
+    for (const event of historyEvents) {
+      const row = this.recordTimeline(
+        agent.id,
+        event.item,
+        event.timestamp ? { timestamp: event.timestamp } : undefined,
+      );
+      if (broadcastTimeline) {
+        this.dispatchStream(agent.id, event, {
+          seq: row.seq,
+          epoch: this.timelineStore.getEpoch(agent.id),
+          timestamp: row.timestamp,
+        });
+      }
+    }
+    if (!preserveActivity) this.touchUpdatedAt(agent);
+    this.emitState(agent);
+  }
+
+  private async primeTimelineFromLegacyProviderHistory(
+    agent: ActiveManagedAgent,
+    broadcast: boolean | (() => boolean),
+    history:
+      | AsyncIterable<AgentStreamEvent>
+      | Iterable<AgentStreamEvent> = agent.session.streamHistory({ backgroundSubagents: true }),
+  ): Promise<void> {
+    const deferredBroadcast = typeof broadcast === "function";
+    const historyEvents: Extract<AgentStreamEvent, { type: "timeline" }>[] = [];
+    const historySubagentEvents: Extract<AgentStreamEvent, { type: "provider_subagent" }>[] = [];
+    agent.historyPrimed = false;
+    try {
+      // Collect the whole replay before touching either store. A stream that fails
+      // halfway then leaves the committed timeline as it was, instead of a partial
+      // copy the next attempt would append to.
+      for await (const rawEvent of history) {
+        const event = limitAgentStreamEventContent(rawEvent);
+        if (event.type === "provider_subagent") {
+          historySubagentEvents.push(event);
+          continue;
+        }
+        if (event.type !== "timeline") {
+          continue;
+        }
+        for (const item of projectAgentMessages(event.item)) {
+          historyEvents.push({ ...event, item });
+        }
+      }
+    } catch (error) {
+      this.logger.warn({ err: error, agentId: agent.id }, "Failed to hydrate provider history");
+      throw error;
+    }
+
+    // The replay is the timeline, so drop the rows a previous hydration committed.
+    // Keeping them would leave getTimelineRows reading one copy per hydration.
+    await this.deleteCommittedTimeline(agent.id);
+
+    const timelineEvents: Array<{
+      event: Extract<AgentStreamEvent, { type: "timeline" }>;
+      row: AgentTimelineRow;
+    }> = [];
+    const providerSubagentEvents: AgentManagerEvent[] = [];
+    for (const event of historySubagentEvents) {
+      const update = this.providerSubagents.apply(agent.id, event.provider, event.event);
+      const managerEvent: AgentManagerEvent = { type: "provider_subagent", event: update };
+      if (deferredBroadcast) {
+        providerSubagentEvents.push(managerEvent);
+      } else if (broadcast) {
+        this.dispatch(managerEvent);
+      }
+    }
+    for (const event of historyEvents) {
+      const row = this.recordTimeline(
+        agent.id,
+        event.item,
+        event.timestamp ? { timestamp: event.timestamp } : undefined,
+      );
+      if (deferredBroadcast) {
+        timelineEvents.push({ event, row });
+      } else if (broadcast) {
+        this.dispatchStream(agent.id, event, {
+          seq: row.seq,
+          epoch: this.timelineStore.getEpoch(agent.id),
+          timestamp: row.timestamp,
+        });
+      }
+    }
+    agent.historyPrimed = true;
+    this.refreshSessionPersistence(agent);
+    await this.persistSnapshot(agent);
+
+    if (typeof broadcast !== "function" || !broadcast()) {
+      return;
+    }
+    for (const event of providerSubagentEvents) {
+      this.dispatch(event);
+    }
+    for (const { event, row } of timelineEvents) {
+      this.dispatchStream(agent.id, event, {
+        seq: row.seq,
+        epoch: this.timelineStore.getEpoch(agent.id),
+        timestamp: row.timestamp,
+      });
+    }
+  }
+
   private notifyForegroundTurnWaiters(agentId: string, event: AgentStreamEvent): void {
     const turnId = getAgentStreamEventTurnId(event);
     if (turnId == null) {
@@ -8407,94 +8816,29 @@ export class AgentManager {
     this.reportUnpublished(agentId, result);
   }
 
-  private publishTimelineEvent(agentId: string, event: AgentStreamEvent, commit: TimelineCommit) {
-    this.dispatchStream(agentId, event, {
-      seq: commit.row.seq,
-      epoch: commit.epoch,
-      retirementCount: commit.retirementCount,
-      timestamp: commit.row.timestamp,
-    });
-  }
-
-  /** Only the live session marks a child running; any report that ends or removes it unmarks it. */
-  private publishProviderSubagent(event: ProviderSubagentStoreEvent): void {
-    if (event.type === "remove") {
-      this.unmarkProviderSubagentRunning(event.parentAgentId, event.subagentId);
-    } else if (event.type === "upsert" && event.subagent.status !== "running") {
-      this.unmarkProviderSubagentRunning(event.subagent.parentAgentId, event.subagent.id);
-    }
-    this.dispatch({ type: "provider_subagent", event });
-  }
-
-  private markProviderSubagentRunning(parentAgentId: string, subagentId: string): void {
-    const running = this.runningProviderSubagents.get(parentAgentId) ?? new Set<string>();
-    this.runningProviderSubagents.set(parentAgentId, running.add(subagentId));
-  }
-
-  private unmarkProviderSubagentRunning(parentAgentId: string, subagentId: string): void {
-    const running = this.runningProviderSubagents.get(parentAgentId);
-    if (!running?.delete(subagentId) || running.size > 0) return;
-    this.runningProviderSubagents.delete(parentAgentId);
-  }
-
-  /** Children spawned by retired tool calls leave with them, before clients learn of the retirement. */
-  private publishRetirement(agentId: string, commit: TimelineRetirementCommit): void {
-    for (const subagentId of commit.retiredChildIds) {
-      this.publishProviderSubagent({ type: "remove", parentAgentId: agentId, subagentId });
-    }
-    this.dispatch({
-      type: "timeline_retirement",
-      agentId,
-      epoch: commit.epoch,
-      seq: commit.retirement.seq,
-      retireFromSeq: commit.retirement.retireFromSeq,
-      retirementCount: commit.retirementCount,
-    });
-  }
-
-  /** A commit whose publication threw stays committed; the failure is logged, not retried. */
-  private reportUnpublished(
-    agentId: string,
-    result: TimelineIngestResult | TimelineAppendResult,
-  ): void {
-    if (result.kind === "unpublished") {
-      this.logger.error(
-        { err: result.error, agentId },
-        "Failed to publish committed timeline item",
-      );
-    }
-  }
-
-  /** For writes that must not be awaited at the call site; `flush()` still drains them. */
-  private trackTimelineWrite(agentId: string, write: Promise<unknown>): void {
-    this.trackBackgroundTask(
-      write.then(
-        () => undefined,
-        (err: unknown) => {
-          this.logger.error({ err, agentId }, "Failed to record timeline item");
-          this.reportHistorySaveFailure(agentId, err);
-        },
-      ),
-    );
-  }
-
   /**
-   * Surfaces an unsaved history item as an agent error. A running turn ends in the error
-   * lifecycle (see `historySaveError`); an idle agent enters it now.
+   * A send acknowledged as queued before its run started has failed. Record the prompt as
+   * rejected beside the reason, as a provider start failure does, so the sender's pending
+   * message resolves in history. A prompt the run already recorded is left as it is.
    */
-  private reportHistorySaveFailure(agentId: string, err: unknown): void {
-    const agent = this.agents.get(agentId);
-    if (!agent) return;
-    const reason = err instanceof Error ? err.message : String(err);
-    agent.historySaveError = `${HISTORY_SAVE_ERROR_PREFIX}: ${reason}`;
-    agent.lastError = agent.historySaveError;
-    if (agent.lifecycle === "idle") {
-      (agent as ActiveManagedAgent).lifecycle = "error";
-    }
-    this.emitState(agent);
+  async recordUndeliveredPrompt(input: {
+    agentId: string;
+    prompt: AgentPromptInput;
+    clientMessageId: string;
+    error: unknown;
+  }): Promise<void> {
+    const agent = this.agents.get(input.agentId);
+    if (!agent?.session) return;
+    if (this.timelineStore.getSubmittedUserMessage(agent.id, input.clientMessageId)) return;
+    const active = this.requireSessionAgent(agent.id);
+    this.recordSubmittedPrompt(active, input.prompt, input.clientMessageId, "rejected", {
+      messageId: input.clientMessageId,
+    });
+    const reason = input.error instanceof Error ? input.error.message : String(input.error);
+    await this.appendSystemErrorTimelineMessage(active, active.provider, reason);
   }
 
-  private async recordSubmittedPrompt(
+  private recordSubmittedPrompt(
     agent: ActiveManagedAgent,
     prompt: AgentPromptInput,
     clientMessageId: string,

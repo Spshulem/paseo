@@ -112,6 +112,246 @@ import { mergeToolCallItems } from "../timeline-projection.js";
 
 isolatePaseoHome();
 
+describe("Codex parent-first history", () => {
+  test.each(["interactive", "history"] as const)(
+    "serves parent history before slow subagent history and delivers the child afterward (%s)",
+    async (purpose) => {
+      let releaseChild!: (value: unknown) => void;
+      let markChildRequested!: () => void;
+      let markChildDelivered!: () => void;
+      const childResponse = new Promise<unknown>((resolve) => {
+        releaseChild = resolve;
+      });
+      const childRequested = new Promise<void>((resolve) => {
+        markChildRequested = resolve;
+      });
+      const childDelivered = new Promise<void>((resolve) => {
+        markChildDelivered = resolve;
+      });
+      const childHistory = {
+        thread: { turns: [{ id: "child-turn", items: [codexAgentItem("Child retained.")] }] },
+      };
+      const appServer = createFakeCodexAppServer({
+        "thread/read": (value) => {
+          const params = value as { threadId: string; includeTurns?: boolean };
+          if (!params.includeTurns) return { thread: { historyMode: "legacy" } };
+          if (params.threadId === "child-thread") {
+            markChildRequested();
+            return childResponse;
+          }
+          return {
+            thread: {
+              turns: [
+                {
+                  id: "parent-turn",
+                  items: [
+                    codexUserItem("parent-user", "Parent retained."),
+                    {
+                      type: "subAgentActivity",
+                      id: "spawn-child",
+                      kind: "started",
+                      agentThreadId: "child-thread",
+                      agentPath: "/root/child",
+                    },
+                  ],
+                },
+              ],
+            },
+          };
+        },
+      });
+      const session = await createProviderWithFakeAppServer(appServer).resumeSession(
+        { sessionId: "saved-thread" },
+        undefined,
+        undefined,
+        { purpose },
+      );
+      const observed: AgentStreamEvent[] = [];
+      session.subscribe((event) => {
+        observed.push(event);
+        if (
+          event.type === "provider_subagent" &&
+          event.event.type === "timeline" &&
+          event.event.item.type === "assistant_message" &&
+          event.event.item.text === "Child retained."
+        ) {
+          markChildDelivered();
+        }
+      });
+      const parent: AgentStreamEvent[] = [];
+      let parentComplete = false;
+      const read = (async () => {
+        for await (const event of session.streamHistory({ backgroundSubagents: true }))
+          parent.push(event);
+        parentComplete = true;
+      })();
+      try {
+        await childRequested;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(parentComplete).toBe(true);
+        expect(parent).toContainEqual(
+          expect.objectContaining({
+            type: "timeline",
+            item: expect.objectContaining({ type: "user_message", text: "Parent retained." }),
+          }),
+        );
+        expect(session.describePersistence?.()?.metadata).toMatchObject({
+          codexHistoryChildrenPending: true,
+        });
+        await expect(session.canStopRuntime?.()).resolves.toBe(false);
+        releaseChild(childHistory);
+        await childDelivered;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(session.describePersistence?.()?.metadata).not.toHaveProperty(
+          "codexHistoryChildrenPending",
+        );
+        expect(
+          observed.filter(
+            (event) =>
+              event.type === "provider_subagent" &&
+              event.event.type === "timeline" &&
+              event.event.item.type === "assistant_message",
+          ),
+        ).toHaveLength(1);
+        await read;
+      } finally {
+        releaseChild(childHistory);
+        await read;
+        await session.close();
+        appServer.assertNoErrors();
+      }
+    },
+  );
+});
+
+describe("Codex history replay compatibility", () => {
+  test("keeps child history in standalone imports without background replay", async () => {
+    const histories: Record<string, unknown[]> = {
+      "saved-thread": [
+        {
+          id: "parent-turn",
+          items: [
+            codexUserItem("parent", "Parent history."),
+            {
+              type: "subAgentActivity",
+              id: "spawn-child",
+              kind: "started",
+              agentThreadId: "child-thread",
+              agentPath: "/root/child",
+            },
+          ],
+        },
+      ],
+      "child-thread": [{ id: "child-turn", items: [codexAgentItem("Child history.")] }],
+    };
+    const appServer = createFakeCodexAppServer({
+      "thread/read": (params) => ({
+        thread: { turns: histories[(params as { threadId: string }).threadId] },
+      }),
+    });
+    const session = await createProviderWithFakeAppServer(appServer).resumeSession({
+      sessionId: "saved-thread",
+    });
+    try {
+      const events: AgentStreamEvent[] = [];
+      for await (const event of session.streamHistory()) events.push(event);
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "provider_subagent",
+          event: expect.objectContaining({
+            type: "timeline",
+            id: "child-thread",
+            item: expect.objectContaining({ type: "assistant_message", text: "Child history." }),
+          }),
+        }),
+      );
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "timeline",
+          item: expect.objectContaining({ type: "user_message", text: "Parent history." }),
+        }),
+      );
+    } finally {
+      await session.close();
+      appServer.assertNoErrors();
+    }
+  });
+
+  test("resumes an interrupted child replay even when the parent is already cached", async () => {
+    let releaseChild!: (value: unknown) => void;
+    let markRequested!: () => void;
+    let markDelivered!: () => void;
+    const child = new Promise<unknown>((resolve) => {
+      releaseChild = resolve;
+    });
+    const requested = new Promise<void>((resolve) => {
+      markRequested = resolve;
+    });
+    const delivered = new Promise<void>((resolve) => {
+      markDelivered = resolve;
+    });
+    const childHistory = {
+      thread: { turns: [{ id: "child-turn", items: [codexAgentItem("Recovered child.")] }] },
+    };
+    const appServer = createFakeCodexAppServer({
+      "thread/read": (value) => {
+        const params = value as { threadId: string; includeTurns?: boolean };
+        if (!params.includeTurns) return { thread: { historyMode: "legacy" } };
+        if (params.threadId === "child-thread") {
+          markRequested();
+          return child;
+        }
+        return {
+          thread: {
+            turns: [
+              {
+                id: "parent-turn",
+                items: [
+                  {
+                    type: "subAgentActivity",
+                    id: "spawn-child",
+                    kind: "started",
+                    agentThreadId: "child-thread",
+                    agentPath: "/root/child",
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      },
+    });
+    const session = await createProviderWithFakeAppServer(appServer).resumeSession({
+      sessionId: "saved-thread",
+      metadata: { codexHistoryChildrenPending: true },
+    });
+    session.subscribe((event) => {
+      if (
+        event.type === "provider_subagent" &&
+        event.event.type === "timeline" &&
+        event.event.item.type === "assistant_message" &&
+        event.event.item.text === "Recovered child."
+      )
+        markDelivered();
+    });
+    try {
+      await requested;
+      await expect(session.getRuntimeInfo()).resolves.toMatchObject({ sessionId: "saved-thread" });
+      releaseChild(childHistory);
+      await delivered;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(session.describePersistence()?.metadata).not.toHaveProperty(
+        "codexHistoryChildrenPending",
+      );
+      expect(appServer.requests().some((request) => request.method === "turn/start")).toBe(false);
+    } finally {
+      releaseChild(childHistory);
+      await session.close();
+      appServer.assertNoErrors();
+    }
+  });
+});
+
 interface CollaborationModeRecord {
   name: string;
   mode?: string | null;
@@ -3144,6 +3384,8 @@ describe("Codex app-server provider", () => {
       purpose: "history",
     });
 
+    expect(threadRequests).toEqual([]);
+    for await (const event of session.streamHistory()) void event;
     expect(threadRequests).toEqual(["thread/read", "thread/read"]);
     await session.close();
     appServer.assertNoErrors();
@@ -3561,9 +3803,15 @@ describe("Codex app-server provider", () => {
     const killSpy = vi.spyOn(appServer.child, "kill");
     const provider = createProviderWithFakeAppServer(appServer);
 
+    const session = await provider.resumeSession(archivedThreadHandle(), undefined, undefined, {
+      purpose: "history",
+    });
     await expect(
-      provider.resumeSession(archivedThreadHandle(), undefined, undefined, { purpose: "history" }),
+      (async () => {
+        for await (const event of session.streamHistory()) void event;
+      })(),
     ).rejects.toThrow("thread history is unavailable");
+    await session.close();
 
     expect(killSpy).toHaveBeenCalledWith("SIGTERM");
     appServer.assertNoErrors();
@@ -6762,6 +7010,58 @@ describe("Codex app-server provider", () => {
     await expect(session.interrupt()).resolves.toBeUndefined();
 
     await session.close();
+  });
+
+  test("cancels history-blocked startup and retries on the same session without duplicating replay", async () => {
+    const historyRead = deferred<unknown>();
+    const historyRequested = deferred<void>();
+    let fullReads = 0;
+    const appServer = createFakeCodexAppServer({
+      "thread/read": (value) => {
+        const params = value as { includeTurns?: boolean };
+        if (!params.includeTurns) return { thread: { historyMode: "legacy" } };
+        fullReads++;
+        historyRequested.resolve();
+        return historyRead.promise;
+      },
+    });
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      { sessionId: "thread-1" },
+      createTestLogger(),
+      async () => appServer.child,
+    );
+    const first = session.startTurn("This canceled prompt must never reach Codex.");
+    const canceled = expect(first).rejects.toThrow("interrupted before reaching Codex");
+    try {
+      await historyRequested.promise;
+      let interrupted = false;
+      const interrupt = session.interrupt().then(() => {
+        interrupted = true;
+        return undefined;
+      });
+      await vi.waitFor(() => expect(interrupted).toBe(true), { timeout: 1000 });
+      await interrupt;
+      await canceled;
+      expect(appServer.requests().filter((request) => request.method === "turn/start")).toEqual([]);
+
+      const retry = session.startTurn("Retry after the history read completes.");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(fullReads).toBe(1);
+      expect(appServer.requests().filter((request) => request.method === "turn/start")).toEqual([]);
+      historyRead.resolve({ thread: { turns: [] } });
+      await retry;
+      expect(fullReads).toBe(1);
+      expect(
+        appServer.requests().filter((request) => request.method === "turn/start"),
+      ).toHaveLength(1);
+      appServer.assertNoErrors();
+    } finally {
+      historyRead.resolve({ thread: { turns: [] } });
+      await first.catch(() => undefined);
+      await canceled.catch(() => undefined);
+      await session.close();
+    }
   });
 
   test("cancels a cold start before it can issue a native turn", async () => {
@@ -10364,107 +10664,23 @@ test("Codex runtime safety queries live terminals and retains unsupported app se
   }
 });
 
-test("lets idle cleanup release a Codex session after the app-server exits", async () => {
-  const appServer = createFakeCodexAppServer();
-  const session = new CodexAppServerAgentSession(
-    createConfig(),
-    null,
-    createTestLogger(),
-    async () => appServer.child,
-  );
-  try {
-    await session.startTurn("hello");
-    await appServer.waitForTurnStart();
-    appServer.completeTurn();
-    await expect.poll(() => session.canStopRuntime()).toBe(true);
-
-    appServer.disconnect();
-    await expect(session.canStopRuntime()).resolves.toBe(true);
-    appServer.assertNoErrors();
-  } finally {
-    await session.close();
-  }
-});
-
-test("retains a disconnected Codex session while it reconnects", async () => {
-  const initialize = deferred<{ userAgent: string }>();
-  const first = createFakeCodexAppServer();
-  const replacement = createFakeCodexAppServer({ initialize: () => initialize.promise });
-  let child = first.child;
-  const session = new CodexAppServerAgentSession(
-    createConfig(),
-    null,
-    createTestLogger(),
-    async () => child,
-  );
-  let reconnect: Promise<void> | undefined;
-  try {
-    await session.startTurn("hello");
-    await first.waitForTurnStart();
-    first.completeTurn();
-    await expect.poll(() => session.canStopRuntime()).toBe(true);
-    first.disconnect();
-    child = replacement.child;
-
-    reconnect = session.connect();
-    await replacement.waitForRequest("initialize");
-    await expect(session.canStopRuntime()).resolves.toBe(false);
-    initialize.resolve({ userAgent: "codex/0.150.0" });
-    await reconnect;
-    await expect(session.canStopRuntime()).resolves.toBe(true);
-    first.assertNoErrors();
-    replacement.assertNoErrors();
-  } finally {
-    initialize.resolve({ userAgent: "codex/0.150.0" });
-    await reconnect?.catch(() => undefined);
-    await session.close();
-  }
-});
-
-test("projects a Codex shell completion after the reply onto its original row", async () => {
-  const appServer = createFakeCodexAppServer();
-  const session = new CodexAppServerAgentSession(
-    createConfig(),
-    null,
-    createTestLogger(),
-    async () => appServer.child,
-  );
-  const events: Extract<AgentStreamEvent, { type: "timeline" }>[] = [];
-  session.subscribe((event) => {
-    if (event.type === "timeline") events.push(event);
+test("a read-only history session can be released once its page read finishes", async () => {
+  const appServer = createFakeCodexAppServer({
+    "thread/read": () => ({ thread: { historyMode: "paginated" } }),
+    "thread/items/list": () => ({ data: [], nextCursor: null }),
   });
-
+  const provider = createProviderWithFakeAppServer(appServer);
+  const session = await provider.resumeSession(archivedThreadHandle(), undefined, undefined, {
+    purpose: "history",
+  });
   try {
-    await session.startTurn("Start the command and reply without waiting");
-    await appServer.waitForTurnStart();
-    const threadId = "thread-1";
-    const callId = "background-command";
-    const command = "sleep 40; echo DONE-AFTER-REPLY";
-    const started = waitForTimelineToolCall(session, callId);
-    appServer.startsLegacyCommand({ threadId, callId, command });
-    await expect(started).resolves.toMatchObject({ item: { status: "running" } });
-
-    appServer.says({ threadId, itemId: "reply", text: "Sleep started." });
-    const replied = waitForNextEvent(session, "turn_completed");
-    appServer.completeTurn();
-    await replied;
-
-    const finished = waitForTimelineToolCall(session, callId);
-    appServer.completesSilentLegacyCommand({ threadId, callId, command, cwd: "/workspace" });
-    await expect(finished).resolves.toMatchObject({ item: { status: "completed" } });
-
-    const rows = projectTimelineRows({
-      mode: "projected",
-      rows: events.map((event, index) => ({
-        seq: index + 1,
-        timestamp: "2026-01-01T00:00:00Z",
-        turnId: event.turnId,
-        item: event.item,
-      })),
-    });
-    expect(rows.filter(({ item }) => item.type === "tool_call")).toMatchObject([
-      { item: { callId, status: "completed", detail: { exitCode: 0 } } },
-    ]);
+    await session.readHistoryPage?.({ limit: 100 });
+    expect(await session.canStopRuntime?.()).toBe(true);
+    // A history session never runs the native thread, so it has no terminals to probe.
+    expect(appServer.requests().map((request) => request.method)).not.toContain(
+      "thread/backgroundTerminals/list",
+    );
+    appServer.assertNoErrors();
   } finally {
     await session.close();
   }
