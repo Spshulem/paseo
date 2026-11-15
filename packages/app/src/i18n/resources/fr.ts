@@ -91,7 +91,19 @@ export const fr: TranslationResources = {
       close: "Fermer le menu",
     },
     commandCenter: {
-      placeholder: "Rechercher des espaces de travail et des actions…",
+      placeholder: "Rechercher des espaces de travail, fichiers et actions…",
+      placeholderWithoutFiles: "Rechercher des espaces de travail et des actions…",
+      quick: "Rapide",
+      deep: "Approfondie",
+      deepPlaceholder: "Rechercher dans les messages…",
+      searchingConversations: "Recherche de conversations…",
+      deepDescription: "Recherche les titres et jusqu’à 60 messages récents par discussion.",
+      includeArchived: "Inclure les discussions archivées",
+      deepUnavailable: "La recherche de conversations est indisponible sur cet hôte.",
+      deepTooLong: "Utilisez 300 caractères maximum.",
+      deepCoverage: "{{indexed}}/{{total}} discussions indexées · {{unavailable}} titres seuls",
+      deepIndexing:
+        "Indexation de {{indexed}}/{{total}} discussions · {{unavailable}} titres seuls",
       filePlaceholder: "Rechercher des fichiers…",
       modelPlaceholder: "Rechercher des modèles…",
       profilePlaceholder: "Rechercher des profils…",
@@ -1381,6 +1393,7 @@ export const fr: TranslationResources = {
         updateHost: "Mettez les hôtes à jour pour trier les espaces de travail",
       },
       grouping: {
+        statusThemes: "Statut → Libellés",
         label: "Regroupement",
         project: "Projet",
         status: "Statut",
@@ -1424,11 +1437,10 @@ export const fr: TranslationResources = {
       title: "Aucun espace de travail ne correspond",
       clear: "Effacer les filtres",
     },
-    archived: {
-      title: "Archivés",
-      unarchive: "Désarchiver",
-      unarchiving: "Désarchivage",
-      showAll: "Tout afficher",
+    recents: {
+      title: "Récents",
+      empty: "Les discussions apparaissent ici après l’envoi d’un message.",
+      untitled: "Discussion sans titre",
     },
     pinned: {
       title: "Épinglés",

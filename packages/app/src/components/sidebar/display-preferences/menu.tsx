@@ -108,7 +108,8 @@ type OptionIcon = ComponentType<{
 const GROUPING_ICONS: Record<SidebarGroupMode, OptionIcon> = {
   project: withUnistyles(Folder),
   status: withUnistyles(CircleDashed),
-  none: withUnistyles(List),
+  label: withUnistyles(Tag),
+  status_label: withUnistyles(CircleDashed),
 };
 
 const TITLE_SOURCE_ICONS: Record<WorkspaceTitleSource, OptionIcon> = {
@@ -142,22 +143,15 @@ const TRAILING_ICONS: Record<SidebarTrailingChoice, OptionIcon> = {
   timestamp: withUnistyles(Clock),
 };
 
-const GROUPING_MODES: readonly SidebarGroupMode[] = ["project", "status", "none"];
+const GROUPING_MODES: readonly SidebarGroupMode[] = ["project", "status", "label", "status_label"];
 const TITLE_SOURCES: readonly WorkspaceTitleSource[] = ["title", "branch"];
 const TRAILING_CHOICES: readonly SidebarTrailingChoice[] = ["diff", "timestamp"];
 
 const GROUPING_LABEL_KEYS: Record<SidebarGroupMode, string> = {
   project: "sidebar.display.grouping.project",
   status: "sidebar.display.grouping.status",
-  none: "sidebar.display.grouping.none",
-};
-
-const SORT_LABEL_KEYS: Record<SidebarSort, string> = {
-  manual: "sidebar.display.sort.manual",
-  created: "sidebar.display.sort.created",
-  lastPrompt: "sidebar.display.sort.lastPrompt",
-  status: "sidebar.display.sort.status",
-  statusChange: "sidebar.display.sort.statusChange",
+  label: "sidebar.display.grouping.labels",
+  status_label: "sidebar.display.grouping.statusThemes",
 };
 
 const TITLE_SOURCE_LABEL_KEYS: Record<WorkspaceTitleSource, string> = {

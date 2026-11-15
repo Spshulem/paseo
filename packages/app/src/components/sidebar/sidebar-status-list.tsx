@@ -33,9 +33,15 @@ import { StyleSheet } from "react-native-unistyles";
 import { density, densityIconBox, densityIconProps } from "@/styles/density";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { withUnistyles } from "react-native-unistyles";
-import CircleAlert from "lucide-react-native/icons/circle-alert";
-import CircleCheck from "lucide-react-native/icons/circle-check";
-import CircleX from "lucide-react-native/icons/circle-x";
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleAlert,
+  CircleCheck,
+  CircleDot,
+  CircleX,
+  Tag,
+} from "lucide-react-native";
 import { useToast } from "@/contexts/toast-context";
 import { SidebarListScroll, useSidebarGroupReveal } from "@/components/sidebar/sidebar-list-scroll";
 import { useSidebarWorkspaceRename } from "@/workspace-rename";
@@ -68,17 +74,9 @@ import {
   SidebarWorkspaceContextMenu,
   SidebarWorkspaceMenu,
 } from "@/components/sidebar/sidebar-workspace-menu";
-import {
-  SidebarSectionBody,
-  SidebarSectionHeader,
-} from "@/components/sidebar/sidebar-section-header";
-import { SidebarShowMoreLink } from "@/components/sidebar/sidebar-group-link";
-import { SidebarGroupChevron, sidebarGroupStyles } from "@/components/sidebar/sidebar-group-header";
-import { WorkspacesSectionHeader } from "@/components/sidebar/workspaces-section-header";
-import {
-  selectCollapsedRow,
-  selectSidebarGroupVisibility,
-} from "@/components/sidebar/sidebar-group-visibility";
+import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
+import { SidebarRecentsSection } from "@/components/sidebar/sidebar-recents-section";
+import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
 import {
   registerSidebarVisibleWorkspaceKeysReader,
@@ -95,6 +93,8 @@ import type { DraggableListDragHandleProps } from "@/components/draggable-list.t
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
 
 // Themed icon wrappers
+const ThemedTag = withUnistyles(Tag);
+
 const mutedGroupIconProps = densityIconProps("sm", (theme) => ({
   color: theme.colors.foregroundMuted,
 }));
@@ -383,9 +383,10 @@ export function SidebarStatusWorkspaceList({
           )}
         </View>
       ) : null}
-      <WorkspacesSectionHeader ruled={pinnedWorkspaces.length > 0} peek={workspacesPeek !== null} />
-      {workspacesCollapsed ? (
-        workspacesPeekBody
+      <SidebarRecentsSection onChatPress={onWorkspacePress} />
+      {listHeaderComponent}
+      {sidebarFilterEmpty ? (
+        <SidebarFilterEmptyState />
       ) : (
         <SidebarSectionBody
           first={sidebarFilterEmpty || !groups[0]?.leading ? "row" : "groupHeader"}
@@ -437,8 +438,7 @@ function StatusGroupList({
           key={group.key}
           group={group}
           collapsed={collapsedWorkspaceGroupKeys.has(group.key)}
-          workspacesExpanded={expandedGroupKeys.has(group.key)}
-          onToggleWorkspacesExpanded={onToggleGroupWorkspacesExpanded}
+          collapsedWorkspaceGroupKeys={collapsedWorkspaceGroupKeys}
           projectIconByProjectViewKey={projectIconByProjectViewKey}
           shortcutIndex={shortcutIndex}
           showShortcutBadges={showShortcutBadges}
@@ -459,9 +459,8 @@ const STATUS_GROUP_VISIBILITY = {
 
 function StatusGroupRows({
   group,
-  collapsed: collapsedByHeader,
-  workspacesExpanded,
-  onToggleWorkspacesExpanded,
+  collapsed,
+  collapsedWorkspaceGroupKeys,
   projectIconByProjectViewKey,
   shortcutIndex,
   showShortcutBadges,
@@ -472,8 +471,7 @@ function StatusGroupRows({
 }: {
   group: SidebarWorkspaceGroup;
   collapsed: boolean;
-  workspacesExpanded: boolean;
-  onToggleWorkspacesExpanded: (groupKey: string) => void;
+  collapsedWorkspaceGroupKeys: ReadonlySet<string>;
   projectIconByProjectViewKey: ReadonlyMap<string, string | null>;
   shortcutIndex: Map<string, number>;
   showShortcutBadges: boolean;
@@ -545,6 +543,21 @@ function StatusGroupRows({
         >
           {leadingWorkspace ? renderWorkspaceRow(leadingWorkspace) : null}
           {visibleWorkspaces.map(renderWorkspaceRow)}
+          {group.children ? (
+            <View style={styles.nestedLabelGroups}>
+              <StatusGroupList
+                groups={group.children}
+                collapsedWorkspaceGroupKeys={collapsedWorkspaceGroupKeys}
+                projectIconByProjectViewKey={projectIconByProjectViewKey}
+                shortcutIndex={shortcutIndex}
+                showShortcutBadges={showShortcutBadges}
+                onWorkspacePress={onWorkspacePress}
+                hostBadgeByServerId={hostBadgeByServerId}
+                supportsPinningByServerId={supportsPinningByServerId}
+                onToggleWorkspacePin={onToggleWorkspacePin}
+              />
+            </View>
+          ) : null}
           {canToggleWorkspaces ? (
             <SidebarShowMoreLink
               expanded={workspacesExpanded}
@@ -593,6 +606,7 @@ function StatusGroupHeader({
   onExpand: () => void;
 }) {
   const { t } = useTranslation();
+  const isCompact = useIsCompactFormFactor();
   const [isHovered, setIsHovered] = useState(false);
   const toggleWorkspaceGroupCollapsed = useSidebarCollapsedSectionsStore(
     (state) => state.toggleWorkspaceGroupCollapsed,
@@ -621,8 +635,19 @@ function StatusGroupHeader({
         onPress={handlePress}
         testID={`sidebar-status-group-${group.key}`}
       >
-        <View style={styles.statusGroupLeadingVisualSlot}>
-          <StatusGroupIcon bucket={leading.bucket} />
+        <View style={styles.statusGroupRowLeft}>
+          <View style={styles.statusGroupLeadingVisualSlot}>
+            <StatusGroupLeadingVisual
+              leading={group.leading}
+              collapsed={collapsed}
+              showChevron={isHovered || platformIsNative || isCompact}
+            />
+          </View>
+          <View style={styles.statusGroupTitleGroup}>
+            <Text style={styles.statusGroupTitle} numberOfLines={1}>
+              {group.label}
+            </Text>
+          </View>
         </View>
         <Text style={sidebarGroupStyles.name} numberOfLines={1}>
           {group.label}
@@ -631,6 +656,25 @@ function StatusGroupHeader({
       </Pressable>
     </View>
   );
+}
+
+function StatusGroupLeadingVisual({
+  leading,
+  collapsed,
+  showChevron,
+}: {
+  leading: SidebarWorkspaceGroup["leading"];
+  collapsed: boolean;
+  showChevron: boolean;
+}) {
+  if (!showChevron) {
+    if (leading.kind === "label") return <ThemedTag uniProps={mutedGroupIconProps} />;
+    return <StatusGroupIcon bucket={leading.bucket} />;
+  }
+  if (collapsed) {
+    return <ThemedChevronRight uniProps={mutedGroupIconProps} />;
+  }
+  return <ThemedChevronDown uniProps={mutedGroupIconProps} />;
 }
 
 function StatusGroupIcon({ bucket }: { bucket: StatusBucket }) {
@@ -1229,6 +1273,34 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
   },
   statusWorkspaceListContainer: {},
+  nestedLabelGroups: {
+    paddingLeft: theme.spacing[3],
+  },
+  statusGroupRow: {
+    minHeight: density.rowHeight,
+    paddingVertical: theme.spacing[2],
+    paddingHorizontal: theme.spacing[2],
+    borderRadius: theme.borderRadius.lg,
+    marginBottom: theme.spacing[2],
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+    userSelect: "none",
+  },
+  statusGroupRowHovered: {
+    backgroundColor: theme.colors.surfaceSidebarHover,
+  },
+  statusGroupRowPressed: {
+    backgroundColor: theme.colors.surface2,
+  },
+  statusGroupRowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+    flex: 1,
+    minWidth: 0,
+  },
   statusGroupLeadingVisualSlot: {
     position: "relative",
     width: densityIconBox("md"),

@@ -88,7 +88,18 @@ export const en = {
       close: "Close menu",
     },
     commandCenter: {
-      placeholder: "Search workspaces and actions...",
+      placeholder: "Search workspaces, files, and actions...",
+      placeholderWithoutFiles: "Search workspaces and actions...",
+      quick: "Quick",
+      deep: "Deep",
+      deepPlaceholder: "Search conversation messages…",
+      searchingConversations: "Searching conversations…",
+      deepDescription: "Searches titles and up to 60 recent messages per chat.",
+      includeArchived: "Include archived chats",
+      deepUnavailable: "Conversation search is not available on this host.",
+      deepTooLong: "Use 300 characters or fewer.",
+      deepCoverage: "{{indexed}}/{{total}} chats indexed · {{unavailable}} title-only",
+      deepIndexing: "Indexing {{indexed}}/{{total}} chats · {{unavailable}} title-only",
       filePlaceholder: "Search files...",
       modelPlaceholder: "Search models...",
       profilePlaceholder: "Search profiles...",
@@ -1277,7 +1288,7 @@ export const en = {
   },
   workspaceLabels: {
     title: "Labels",
-    unlabelled: "Unlabelled",
+    unlabelled: "Uncategorized",
     create: "Create label",
     createConfirm: "Create",
     creating: "Creating…",
@@ -1363,6 +1374,7 @@ export const en = {
         updateHost: "Update hosts to sort workspaces",
       },
       grouping: {
+        statusThemes: "Status → Themes",
         label: "Grouping",
         project: "Project",
         status: "Status",
@@ -1406,11 +1418,10 @@ export const en = {
       title: "No workspaces match",
       clear: "Clear filters",
     },
-    archived: {
-      title: "Archived",
-      unarchive: "Unarchive",
-      unarchiving: "Unarchiving",
-      showAll: "Show all",
+    recents: {
+      title: "Recents",
+      empty: "Chats appear here after you send a message.",
+      untitled: "Untitled chat",
     },
     pinned: {
       title: "Pinned",

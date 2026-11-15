@@ -91,7 +91,18 @@ export const ptBR: TranslationResources = {
       close: "Fechar menu",
     },
     commandCenter: {
-      placeholder: "Pesquisar espaços de trabalho e ações...",
+      placeholder: "Pesquisar espaços de trabalho, arquivos e ações...",
+      placeholderWithoutFiles: "Pesquisar espaços de trabalho e ações...",
+      quick: "Rápida",
+      deep: "Profunda",
+      deepPlaceholder: "Buscar mensagens de conversas…",
+      searchingConversations: "Buscando conversas…",
+      deepDescription: "Busca títulos e até 60 mensagens recentes por chat.",
+      includeArchived: "Incluir chats arquivados",
+      deepUnavailable: "A busca de conversas não está disponível neste host.",
+      deepTooLong: "Use no máximo 300 caracteres.",
+      deepCoverage: "{{indexed}}/{{total}} chats indexados · {{unavailable}} apenas título",
+      deepIndexing: "Indexando {{indexed}}/{{total}} chats · {{unavailable}} apenas título",
       filePlaceholder: "Pesquisar arquivos...",
       modelPlaceholder: "Pesquisar modelos...",
       profilePlaceholder: "Pesquisar perfis...",
@@ -1378,6 +1389,7 @@ export const ptBR: TranslationResources = {
         updateHost: "Atualize os hosts para ordenar os espaços de trabalho",
       },
       grouping: {
+        statusThemes: "Status → Etiquetas",
         label: "Agrupamento",
         project: "Projeto",
         status: "Status",
@@ -1421,11 +1433,10 @@ export const ptBR: TranslationResources = {
       title: "Nenhum espaço de trabalho corresponde",
       clear: "Limpar filtros",
     },
-    archived: {
-      title: "Arquivados",
-      unarchive: "Desarquivar",
-      unarchiving: "Desarquivando",
-      showAll: "Mostrar tudo",
+    recents: {
+      title: "Recentes",
+      empty: "As conversas aparecem aqui depois que você envia uma mensagem.",
+      untitled: "Conversa sem título",
     },
     pinned: {
       title: "Fixados",

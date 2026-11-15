@@ -24,6 +24,7 @@ import {
   type MessageSubmissionRejectionOutcome,
 } from "@/composer/submission/model";
 import type { PendingPermission } from "@/types/shared";
+import type { QueuedComposerMessage } from "@/composer/actions";
 import type { AgentLifecycleStatus } from "@getpaseo/protocol/agent-lifecycle";
 import type {
   AgentPermissionRequest,
@@ -748,6 +749,9 @@ export interface SessionState {
 
   // File explorer
   fileExplorer: Map<string, AgentFileExplorerState>;
+
+  // Queued messages
+  queuedMessages: Map<string, QueuedComposerMessage[]>;
 }
 
 // Global store state
@@ -933,6 +937,14 @@ interface SessionStoreActions {
     state:
       | Map<string, AgentFileExplorerState>
       | ((prev: Map<string, AgentFileExplorerState>) => Map<string, AgentFileExplorerState>),
+  ) => void;
+
+  // Queued messages
+  setQueuedMessages: (
+    serverId: string,
+    value:
+      | Map<string, QueuedComposerMessage[]>
+      | ((prev: Map<string, QueuedComposerMessage[]>) => Map<string, QueuedComposerMessage[]>),
   ) => void;
 
   // Hydration

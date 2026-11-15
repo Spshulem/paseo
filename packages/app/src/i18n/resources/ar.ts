@@ -90,7 +90,18 @@ export const ar: TranslationResources = {
       close: "إغلاق القائمة",
     },
     commandCenter: {
-      placeholder: "البحث في مساحات العمل والإجراءات...",
+      placeholder: "البحث في مساحات العمل والملفات والإجراءات...",
+      placeholderWithoutFiles: "البحث في مساحات العمل والإجراءات...",
+      quick: "سريع",
+      deep: "عميق",
+      deepPlaceholder: "البحث في رسائل المحادثات…",
+      searchingConversations: "جارٍ البحث في المحادثات…",
+      deepDescription: "يبحث في العناوين وآخر 60 رسالة لكل محادثة.",
+      includeArchived: "تضمين المحادثات المؤرشفة",
+      deepUnavailable: "البحث في المحادثات غير متاح على هذا المضيف.",
+      deepTooLong: "استخدم 300 حرف أو أقل.",
+      deepCoverage: "تمت فهرسة {{indexed}}/{{total}} محادثة · {{unavailable}} بالعنوان فقط",
+      deepIndexing: "جارٍ فهرسة {{indexed}}/{{total}} محادثة · {{unavailable}} بالعنوان فقط",
       filePlaceholder: "البحث في الملفات...",
       modelPlaceholder: "البحث في النماذج...",
       profilePlaceholder: "البحث في الملفات الشخصية...",
@@ -1356,6 +1367,7 @@ export const ar: TranslationResources = {
         updateHost: "حدّث المضيفين لترتيب مساحات العمل",
       },
       grouping: {
+        statusThemes: "الحالة → التسميات",
         label: "التجميع",
         project: "المشروع",
         status: "الحالة",
@@ -1399,11 +1411,10 @@ export const ar: TranslationResources = {
       title: "لا توجد مساحات عمل مطابقة",
       clear: "مسح عوامل التصفية",
     },
-    archived: {
-      title: "المؤرشفة",
-      unarchive: "إلغاء الأرشفة",
-      unarchiving: "جارٍ إلغاء الأرشفة",
-      showAll: "عرض الكل",
+    recents: {
+      title: "الأخيرة",
+      empty: "تظهر المحادثات هنا بعد إرسال رسالة.",
+      untitled: "محادثة بلا عنوان",
     },
     pinned: {
       title: "المثبتة",

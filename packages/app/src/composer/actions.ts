@@ -38,6 +38,13 @@ import type { MessageSubmissionRejectionOutcome } from "@/composer/submission/mo
 import type { PickedImageAttachmentInput } from "@/hooks/image-attachment-picker";
 import { i18n } from "@/i18n/i18next";
 
+export interface QueuedComposerMessage {
+  id: string;
+  queuedAt?: number;
+  text: string;
+  attachments: ComposerAttachment[];
+}
+
 export interface AttachmentPersister {
   persistFromBlob: (input: {
     blob: Blob;
@@ -363,16 +370,18 @@ function separateUploadedImages(attachments: AgentAttachment[]) {
       rest.push(attachment);
     }
   }
-  const images = toDaemonUploadedImageAttachments(
-    uploads.map(({ id, fileName, mimeType, size, path }) => ({
-      id,
-      fileName,
-      mimeType,
-      size,
-      path,
-    })),
-  );
-  return { images: images ?? [], attachments: rest };
+  const item: QueuedComposerMessage = {
+    id: generateMessageId(),
+    queuedAt: Date.now(),
+    text: trimmed,
+    attachments: input.attachments,
+  };
+  input.queue.write((prev) => {
+    const next = new Map(prev);
+    next.set(input.agentId, [...(prev.get(input.agentId) ?? []), item]);
+    return next;
+  });
+  return { queued: item };
 }
 
 function buildOptimisticQueueItem(input: {

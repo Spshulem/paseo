@@ -960,23 +960,10 @@ describe("enqueueComposerAgentMessage", () => {
       uploadImages: passthroughUploadImages,
     });
 
-    expect(client.calls).toEqual([
-      {
-        agentId: "agent",
-        text: "queue this",
-        options: {
-          messageId: expect.any(String),
-          activeTurnBehavior: "queue",
-          attachments: [
-            review.attachment,
-            expect.objectContaining({
-              type: "uploaded_file",
-              id: "upload_img-queue",
-              role: "image",
-            }),
-          ],
-        },
-      },
+    expect(result.queued?.text).toBe("draft");
+    expect(result.queued?.queuedAt).toEqual(expect.any(Number));
+    expect(queue.state.get("agent")).toEqual([
+      { id: result.queued?.id, queuedAt: result.queued?.queuedAt, text: "draft", attachments: [] },
     ]);
   });
 

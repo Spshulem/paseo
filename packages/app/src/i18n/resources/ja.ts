@@ -91,7 +91,18 @@ export const ja: TranslationResources = {
       close: "メニューを閉じる",
     },
     commandCenter: {
-      placeholder: "ワークスペースとアクションを検索...",
+      placeholder: "ワークスペース、ファイル、アクションを検索...",
+      placeholderWithoutFiles: "ワークスペースとアクションを検索...",
+      quick: "クイック",
+      deep: "詳細",
+      deepPlaceholder: "会話のメッセージを検索…",
+      searchingConversations: "会話を検索中…",
+      deepDescription: "チャットのタイトルと最近の最大60件のメッセージを検索します。",
+      includeArchived: "アーカイブ済みのチャットを含める",
+      deepUnavailable: "このホストでは会話検索を利用できません。",
+      deepTooLong: "300文字以内で入力してください。",
+      deepCoverage: "{{indexed}}/{{total}}件を索引化済み · {{unavailable}}件はタイトルのみ",
+      deepIndexing: "{{indexed}}/{{total}}件を索引化中 · {{unavailable}}件はタイトルのみ",
       filePlaceholder: "ファイルを検索...",
       modelPlaceholder: "モデルを検索...",
       profilePlaceholder: "プロファイルを検索...",
@@ -1365,6 +1376,7 @@ export const ja: TranslationResources = {
         updateHost: "ワークスペースを並べ替えるにはホストを更新してください",
       },
       grouping: {
+        statusThemes: "ステータス → ラベル",
         label: "グループ化",
         project: "プロジェクト",
         status: "ステータス",
@@ -1408,11 +1420,10 @@ export const ja: TranslationResources = {
       title: "一致するワークスペースがありません",
       clear: "フィルターをクリア",
     },
-    archived: {
-      title: "アーカイブ済み",
-      unarchive: "アーカイブを解除",
-      unarchiving: "アーカイブを解除中",
-      showAll: "すべて表示",
+    recents: {
+      title: "最近のチャット",
+      empty: "メッセージを送信すると、ここにチャットが表示されます。",
+      untitled: "無題のチャット",
     },
     pinned: {
       title: "固定済み",

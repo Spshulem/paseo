@@ -91,7 +91,18 @@ export const es: TranslationResources = {
       close: "Cerrar menú",
     },
     commandCenter: {
-      placeholder: "Buscar espacios de trabajo y acciones...",
+      placeholder: "Buscar espacios de trabajo, archivos y acciones...",
+      placeholderWithoutFiles: "Buscar espacios de trabajo y acciones...",
+      quick: "Rápida",
+      deep: "Profunda",
+      deepPlaceholder: "Buscar mensajes de conversaciones…",
+      searchingConversations: "Buscando conversaciones…",
+      deepDescription: "Busca títulos y hasta 60 mensajes recientes por chat.",
+      includeArchived: "Incluir chats archivados",
+      deepUnavailable: "La búsqueda de conversaciones no está disponible en este servidor.",
+      deepTooLong: "Usa 300 caracteres o menos.",
+      deepCoverage: "{{indexed}}/{{total}} chats indexados · {{unavailable}} solo por título",
+      deepIndexing: "Indexando {{indexed}}/{{total}} chats · {{unavailable}} solo por título",
       filePlaceholder: "Buscar archivos...",
       modelPlaceholder: "Buscar modelos...",
       profilePlaceholder: "Buscar perfiles...",
@@ -1388,6 +1399,7 @@ export const es: TranslationResources = {
         updateHost: "Actualiza los hosts para ordenar los espacios de trabajo",
       },
       grouping: {
+        statusThemes: "Estado → Etiquetas",
         label: "Agrupación",
         project: "Proyecto",
         status: "Estado",
@@ -1431,11 +1443,10 @@ export const es: TranslationResources = {
       title: "Ningún espacio de trabajo coincide",
       clear: "Borrar filtros",
     },
-    archived: {
-      title: "Archivados",
-      unarchive: "Desarchivar",
-      unarchiving: "Desarchivando",
-      showAll: "Mostrar todo",
+    recents: {
+      title: "Recientes",
+      empty: "Los chats aparecen aquí después de enviar un mensaje.",
+      untitled: "Chat sin título",
     },
     pinned: {
       title: "Anclados",

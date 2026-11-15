@@ -14,7 +14,9 @@ export interface CommandCenterOpenOptions {
 
 interface KeyboardShortcutsState {
   commandCenterOpen: boolean;
-  /** The root tab the open command center shows. Every opening starts on the tab it asks for. */
+  commandCenterSearchMode: "quick" | "deep";
+  setCommandCenterSearchMode(mode: "quick" | "deep"): void;
+  /** The tab the open command center shows. Every opening starts on the tab it asks for. */
   commandCenterTab: CommandCenterTab;
   /** Active drill-down sub-list, or null at the root view. Cleared on close. */
   commandCenterSublist: CommandCenterActiveSublist | null;
@@ -67,6 +69,8 @@ function updateBadgeTimer(
 
 export const useKeyboardShortcutsStore = create<KeyboardShortcutsState>((set, get) => ({
   commandCenterOpen: false,
+  commandCenterSearchMode: "quick",
+  setCommandCenterSearchMode: (commandCenterSearchMode) => set({ commandCenterSearchMode }),
   commandCenterTab: "all",
   commandCenterSublist: null,
   commandCenterArchivedAgentsExpanded: false,
@@ -77,13 +81,11 @@ export const useKeyboardShortcutsStore = create<KeyboardShortcutsState>((set, ge
   showShortcutBadges: false,
   sidebarShortcutWorkspaceTargets: [],
 
-  setCommandCenterOpen: (open, options) =>
+  setCommandCenterOpen: (open, tab = "all") =>
     set({
       commandCenterOpen: open,
-      commandCenterTab: open ? (options?.tab ?? "all") : "all",
-      commandCenterSublist:
-        open && options?.sublistId ? { id: options.sublistId, openedDirectly: true } : null,
-      commandCenterArchivedAgentsExpanded: open && options?.archivedAgentsExpanded === true,
+      commandCenterTab: open ? tab : "all",
+      commandCenterSearchMode: "quick",
     }),
   setCommandCenterTab: (tab) => set({ commandCenterTab: tab }),
   showCommandCenterTab: (tab) => {

@@ -12,6 +12,7 @@ import { recordRenderProfileReasons } from "@/utils/render-profiler";
 import {
   FlatList,
   Pressable,
+  Switch,
   Text,
   View,
   type LayoutChangeEvent,
@@ -157,7 +158,8 @@ import {
   useQueryHighlightRanges,
 } from "./row-state";
 import { useWorkspaceFileSearch } from "./workspace-file-search";
-import { CommandCenterFullscreen } from "./fullscreen";
+import { useConversationSearch } from "./conversation-search";
+import { useSettings } from "@/hooks/use-settings";
 
 const ThemedCheck = withUnistyles(Check, (theme) => ({ color: theme.colors.foreground }));
 const ThemedChevronRight = withUnistyles(ChevronRight, (theme) => ({
@@ -402,6 +404,11 @@ interface CommandCenterState {
   tabs: readonly CommandCenterTab[];
   tab: CommandCenterTab;
   selectTab(tab: CommandCenterTab): void;
+  scope: "files" | "deep" | null;
+  setSearchMode(mode: "quick" | "deep"): void;
+  deepSearchIncludeArchived: boolean;
+  setDeepSearchIncludeArchived(value: boolean): void;
+  deepSearch: ReturnType<typeof useConversationSearch>;
   query: string;
   setQuery(query: string): void;
   rows: readonly CommandCenterListRow[];
@@ -816,22 +823,23 @@ function useCommandCenterState(
     (state) => state.commandCenterArchivedAgentsExpanded,
   );
   const snapshot = useCommandCenterContributions();
-  // Only the query: rows read the active row and hover themselves (see `./row-state`), so moving
-  // the active row does not re-render the command center.
-  const query = useSyncExternalStore(interaction.subscribe, () => interaction.getSnapshot().query);
-  // Decouple ranking/projection from urgent TextInput updates so fast typing stays smooth.
-  const deferredQuery = useDeferredValue(query);
+  const deepSearchIncludeArchived = useSettings((settings) => settings.deepSearchIncludeArchived);
+  const { updateSettings } = useSettings();
+  const inputRef = useRef<EditingTextInputHandle>(null);
+  const previousOpenRef = useRef(open);
+  const { query, activeId } = useSyncExternalStore(interaction.subscribe, interaction.getSnapshot);
   const activeWorkspace = useActiveWorkspaceSelection();
   const hasWorkspace = activeWorkspace !== null;
   const tabs = availableCommandCenterTabs();
   const tab = resolveCommandCenterTab(requestedTab, tabs);
-  const activeSublist = useMemo(
-    () =>
-      resolveCommandCenterSublist({
-        activeSublist: requestedSublist,
-        contributions: snapshot.contributions,
-      }),
-    [requestedSublist, snapshot.contributions],
+  const searchMode = useKeyboardShortcutsStore((state) => state.commandCenterSearchMode);
+  const setSearchMode = useKeyboardShortcutsStore((state) => state.setCommandCenterSearchMode);
+  let scope: CommandCenterState["scope"] = tab === "files" ? "files" : null;
+  if (searchMode === "deep") scope = "deep";
+  const deepSearch = useConversationSearch(
+    open && scope === "deep",
+    query,
+    deepSearchIncludeArchived,
   );
   const showBackground = useSidebarViewStore((state) => state.showBackground);
   const listsWorkspaces = !activeSublist && (tab === "all" || tab === "workspaces");
@@ -941,40 +949,13 @@ function useCommandCenterState(
     ],
   );
   const projection = useMemo(
-    () => projectCommandCenterRows(sections, listMetrics, listDirection),
-    [listDirection, listMetrics, sections],
+    () => projectCommandCenterRows(scope === "deep" ? deepSearch.sections : sections, listMetrics),
+    [deepSearch.sections, listMetrics, scope, sections],
   );
-  const { exitSublist, close, requestClose, select, selectTab, key } = useCommandCenterNavigation({
-    open,
-    activeSublist,
-    requestedSublist,
-    tab,
-    tabs,
-    query,
-    listDirection,
-    interaction,
-    getInputHandle,
-    setOpen,
-    setTab,
-    setSublist,
-  });
-  const status = resolveSearchStatus({
-    archive,
-    shownArchive,
-    shownQuery: deferredQuery,
-    isArchivedTab,
-    files: { searching: isFileSublist, loading: fileSearchLoading, error: fileSearchError },
-    workspacesLoading: listsWorkspaces && workspaceRows.loading,
-  });
-  const { loading, filesLoading, archivePending, showArchivedSkeleton } = status;
-  const searchingArchivedLabel = t("shell.commandCenter.searchingArchived");
-  const emptyText = resolveEmptyText({
-    isArchivedTab,
-    query,
-    noArchivedWorkspacesText: t("shell.commandCenter.noArchivedWorkspaces"),
-    noMatchesText: t("shell.commandCenter.noMatches"),
-  });
-  const scopeKey = activeSublist ? `sublist:${activeSublist.id}` : `tab:${tab}`;
+  const loading =
+    scope === "deep"
+      ? deepSearch.loading
+      : fileSearchLoading || (listsWorkspaces && (archivedSearch.pending || workspaceRows.loading));
   useLayoutEffect(() => {
     interaction.update({
       open,
@@ -1017,6 +998,13 @@ function useCommandCenterState(
     tabs,
     tab,
     selectTab,
+    scope,
+    setSearchMode,
+    deepSearchIncludeArchived,
+    setDeepSearchIncludeArchived: (value) => {
+      void updateSettings({ deepSearchIncludeArchived: value });
+    },
+    deepSearch,
     query,
     setQuery: interaction.setQuery,
     rows: projection.rows,
@@ -1880,27 +1868,30 @@ export function CommandCenter({
   // Below every row, so a note or a host's failure never pushes placed rows down.
   const listFooter = useMemo(
     () =>
-      state.remoteSearchFooterText || state.searchError ? (
-        <>
-          {state.remoteSearchFooterText ? (
-            <Text
-              style={styles.remoteSearchFooter}
-              accessibilityLiveRegion="polite"
-              testID="command-center-searching-footer"
-            >
-              {state.remoteSearchFooterText}
-            </Text>
-          ) : null}
-          {state.searchError ? (
-            <Text
-              accessibilityLiveRegion="polite"
-              style={styles.errorText}
-              testID="command-center-search-error"
-            >
-              {t("common.errors.error")}: {state.searchError}
-            </Text>
-          ) : null}
-        </>
+      state.fileSearchError ||
+      state.fileSearchLoading ||
+      (state.scope === "deep" && (state.deepSearch.loading || state.deepSearch.hasError)) ? null : (
+        <Text style={styles.emptyText}>{t("shell.commandCenter.noMatches")}</Text>
+      ),
+    [
+      state.fileSearchError,
+      state.fileSearchLoading,
+      state.scope,
+      state.deepSearch.loading,
+      state.deepSearch.hasError,
+      t,
+    ],
+  );
+  const fileSearchError = useMemo(
+    () =>
+      state.fileSearchError ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={styles.errorText}
+          testID="command-center-file-search-error"
+        >
+          {t("common.errors.error")}: {state.fileSearchError}
+        </Text>
       ) : null,
     [state.remoteSearchFooterText, state.searchError, t],
   );
@@ -2003,61 +1994,59 @@ export function CommandCenter({
       tabOptions,
     ],
   );
-  const fullscreenField = useMemo(
-    () => (
-      <CommandCenterFullscreenField
-        inputRef={inputRef}
-        query={state.query}
-        onChangeQuery={state.setQuery}
-        onSubmit={submit}
-        onClose={state.close}
-        loading={state.remoteSearchLoading}
-        loadingLabel={state.remoteSearchLoadingLabel}
-      />
-    ),
-    [
-      inputRef,
-      state.close,
-      state.query,
-      state.remoteSearchLoading,
-      state.remoteSearchLoadingLabel,
-      state.setQuery,
-      submit,
-    ],
+  const placeholder = t(
+    state.scope === "deep"
+      ? "shell.commandCenter.deepPlaceholder"
+      : placeholderKey(state.tab, state.tabs),
   );
-  const placeholder = state.activeSublist?.placeholder ?? t(TAB_PLACEHOLDER_KEYS[state.tab]);
 
   if (!state.open) return null;
   if (showFullscreen) {
     return (
-      <OverlayLayerProvider layer={modalLayer}>
-        <ActionScope activation={overlayHandle.actionScope}>
-          <CommandCenterFullscreen
-            panelRef={overlayHandle.ref}
-            onRequestClose={state.requestClose}
-            scopeBar={scopeBar}
-            fieldRow={fullscreenField}
-            onListScroll={handleListScroll}
-            onListScrollBeginDrag={interaction.beginManualScroll}
-          >
-            {(frame) => (
-              <CommandCenterRowStateProvider value={interaction}>
-                <CommandCenterPhoneResults
-                  listRef={setList}
-                  rows={state.rows}
-                  renderRow={renderRow}
-                  empty={empty}
-                  footer={listFooter}
-                  frame={frame}
-                  onViewportLength={interaction.layout}
-                  onTouchStart={interaction.beginManualScroll}
-                  onEndReached={state.loadMore}
-                />
-              </CommandCenterRowStateProvider>
-            )}
-          </CommandCenterFullscreen>
-        </ActionScope>
-      </OverlayLayerProvider>
+      <IsolatedBottomSheetModal
+        ref={sheetRef}
+        contextBridge={null}
+        snapPoints={COMMAND_CENTER_SNAP_POINTS}
+        index={0}
+        enableDynamicSizing={false}
+        onChange={handleSheetChange}
+        onDismiss={handleSheetDismiss}
+        backdropOpacity={0.45}
+        enablePanDownToClose
+        backgroundStyle={styles.sheetBackground}
+        handleIndicatorStyle={styles.sheetHandle}
+        keyboardBehavior="extend"
+        keyboardBlurBehavior="restore"
+        accessible={false}
+      >
+        <OverlayLayerProvider layer={modalLayer}>
+          <View style={styles.header} testID="command-center-header">
+            <View style={styles.searchRow}>
+              <ThemedBottomSheetTextInput
+                testID="command-center-input"
+                ref={bottomSheetInputRef}
+                initialValue={state.query}
+                variant="bottom-sheet"
+                onChangeText={state.setQuery}
+                onSubmitEditing={submit}
+                placeholder={placeholder}
+                style={[styles.input, styles.growingInput]}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus
+              />
+              <FileSearchLoadingIndicator
+                loading={state.fileSearchLoading}
+                label={t("shell.commandCenter.searchingFiles")}
+              />
+            </View>
+          </View>
+          <View style={styles.tabBar}>{tabs}</View>
+          <SearchModes state={state} />
+          {fileSearchError}
+          <BottomSheetFlatList ref={bottomSheetListRef} {...commonListProps} />
+        </OverlayLayerProvider>
+      </IsolatedBottomSheetModal>
     );
   }
   return (
@@ -2093,6 +2082,10 @@ export function CommandCenter({
                 <FlatList ref={setList} {...commonListProps} />
               </CommandCenterRowStateProvider>
             </View>
+            <View style={styles.tabBar}>{tabs}</View>
+            <SearchModes state={state} />
+            {fileSearchError}
+            <FlatList ref={listRef} {...commonListProps} />
           </View>
         </ActionScope>
       </Modal>
@@ -2100,186 +2093,81 @@ export function CommandCenter({
   );
 }
 
-function CommandCenterTabPills({
-  options,
-  value,
-  onValueChange,
-  touchLine,
+function SearchModeButton({
+  mode,
+  selected,
+  onSelect,
 }: {
-  options: SegmentedControlOption<CommandCenterTab>[];
-  value: CommandCenterTab;
-  onValueChange(tab: CommandCenterTab): void;
-  /** Standing alone on a phone, each tab takes presses across a full touch-target line. */
-  touchLine: boolean;
+  mode: "quick" | "deep";
+  selected: boolean;
+  onSelect: CommandCenterState["setSearchMode"];
 }) {
-  const scrollRef = useRef<NativeScrollView>(null);
-  const viewportWidthRef = useRef(0);
-  const scrollOffsetRef = useRef(0);
-  const pillLayoutsRef = useRef<Partial<Record<CommandCenterTab, { x: number; width: number }>>>(
-    {},
-  );
-
-  const revealTab = useCallback((tab: CommandCenterTab) => {
-    const layout = pillLayoutsRef.current[tab];
-    const scroll = scrollRef.current;
-    const viewportWidth = viewportWidthRef.current;
-    if (!layout || !scroll || viewportWidth <= 0) return;
-    const edgeMargin = SPACING[4];
-    const nextOffset = getScrollOffsetToRevealItem({
-      currentOffset: scrollOffsetRef.current,
-      viewportHeight: Math.floor(viewportWidth),
-      itemTop: Math.max(0, Math.floor(layout.x) - edgeMargin),
-      itemHeight: Math.ceil(layout.width) + edgeMargin * 2,
-    });
-    const clampedOffset = Math.ceil(nextOffset);
-    if (Math.abs(clampedOffset - scrollOffsetRef.current) < 1) return;
-    scrollOffsetRef.current = clampedOffset;
-    scroll.scrollTo({ x: clampedOffset, animated: false });
-  }, []);
-
-  useEffect(() => {
-    revealTab(value);
-  }, [revealTab, value]);
-
-  const handleViewportLayout = useCallback(
-    (event: LayoutChangeEvent) => {
-      viewportWidthRef.current = event.nativeEvent.layout.width;
-      revealTab(value);
-    },
-    [revealTab, value],
-  );
-
-  const handlePillLayout = useCallback(
-    (tab: CommandCenterTab, event: LayoutChangeEvent) => {
-      const { x, width } = event.nativeEvent.layout;
-      pillLayoutsRef.current[tab] = { x, width };
-      if (tab === value) {
-        revealTab(tab);
-      }
-    },
-    [revealTab, value],
-  );
-
-  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollOffsetRef.current = event.nativeEvent.contentOffset.x;
-  }, []);
-
+  const { t } = useTranslation();
+  const accessibilityState = useMemo(() => ({ selected }), [selected]);
+  const press = useCallback(() => onSelect(mode), [onSelect, mode]);
   return (
-    <ScrollView
-      ref={scrollRef}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps={KEYBOARD_SHOULD_PERSIST_TAPS}
-      scrollEventThrottle={16}
-      onLayout={handleViewportLayout}
-      onScroll={handleScroll}
-      style={styles.tabScroll}
-      testID="command-center-tabs"
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={accessibilityState}
+      testID={`command-center-mode-${mode}`}
+      onPress={press}
+      style={[styles.searchModeButton, selected && styles.activeRow]}
     >
-      <SegmentedControl
-        variant="pills"
-        size="sm"
-        options={options}
-        value={value}
-        onValueChange={onValueChange}
-        touchLine={touchLine}
-        onOptionLayout={handlePillLayout}
-        style={styles.tabList}
-      />
-    </ScrollView>
+      <Text style={styles.title}>{t(`shell.commandCenter.${mode}`)}</Text>
+    </Pressable>
   );
 }
 
-function CommandCenterSearchHeader({
-  inputRef,
-  query,
-  onChangeQuery,
-  onSubmit,
-  placeholder,
-  loading,
-  loadingLabel,
-}: {
-  inputRef: React.RefObject<EditingTextInputHandle | null>;
-  query: string;
-  onChangeQuery: (query: string) => void;
-  onSubmit?: () => void;
-  placeholder: string;
-  loading: boolean;
-  loadingLabel: string;
-}) {
+function SearchModes({ state }: { state: CommandCenterState }) {
+  const { t } = useTranslation();
+  if (state.scope === "files") return null;
+  const deep = state.scope === "deep";
   return (
-    <View style={styles.header} testID="command-center-header">
-      <View style={styles.searchRow}>
-        <TextInput
-          testID="command-center-input"
-          ref={inputRef}
-          initialValue={query}
-          onChangeText={onChangeQuery}
-          onSubmitEditing={onSubmit}
-          placeholder={placeholder}
-          style={[styles.input, styles.growingInput]}
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoFocus
-        />
-        <SearchLoadingIndicator loading={loading} label={loadingLabel} />
+    <View style={styles.searchModes}>
+      <View style={styles.searchModeButtons}>
+        {(["quick", "deep"] as const).map((mode) => (
+          <SearchModeButton
+            key={mode}
+            mode={mode}
+            selected={deep === (mode === "deep")}
+            onSelect={state.setSearchMode}
+          />
+        ))}
       </View>
+      {deep && (
+        <Text style={styles.searchDescription}>{t("shell.commandCenter.deepDescription")}</Text>
+      )}
+      {deep && (
+        <View style={styles.searchArchivedRow}>
+          <Switch
+            value={state.deepSearchIncludeArchived}
+            onValueChange={state.setDeepSearchIncludeArchived}
+            accessibilityLabel={t("shell.commandCenter.includeArchived")}
+            testID="command-center-include-archived"
+          />
+          <Text style={styles.searchDescription}>{t("shell.commandCenter.includeArchived")}</Text>
+        </View>
+      )}
+      {deep &&
+        state.deepSearch.messages.map((message) => (
+          <Text key={message} style={styles.searchDescription} accessibilityLiveRegion="polite">
+            {message}
+          </Text>
+        ))}
+      {deep && state.deepSearch.hasError && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={state.deepSearch.retry}
+          style={styles.searchModeButton}
+        >
+          <Text style={styles.title}>{t("common.actions.retry")}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
 
-/**
- * The phone's search field and close button, floating above the keyboard. The tabs or the
- * sub-list's Back at the top name the scope, so the field only says Search.
- */
-function CommandCenterFullscreenField({
-  inputRef,
-  query,
-  onChangeQuery,
-  onSubmit,
-  onClose,
-  loading,
-  loadingLabel,
-}: {
-  inputRef: React.RefObject<EditingTextInputHandle | null>;
-  query: string;
-  onChangeQuery: (query: string) => void;
-  onSubmit: () => void;
-  onClose: () => void;
-  loading: boolean;
-  loadingLabel: string;
-}) {
-  const { t } = useTranslation();
-  const loadingIndicator = useMemo(
-    () => <SearchLoadingIndicator loading={loading} label={loadingLabel} />,
-    [loading, loadingLabel],
-  );
-  return (
-    <FloatingBarRow>
-      <SearchField
-        ref={inputRef}
-        testID="command-center-input"
-        variant="floating"
-        fullWidth
-        value={query}
-        onChangeText={onChangeQuery}
-        onSubmitEditing={onSubmit}
-        placeholder={t("common.placeholders.search")}
-        clearAccessibilityLabel={t("shell.commandCenter.clearSearch")}
-        autoFocus
-        trailing={loadingIndicator}
-      />
-      <FloatingButton
-        icon={X}
-        accessibilityLabel={t("common.actions.close")}
-        onPress={onClose}
-        testID="command-center-close"
-      />
-    </FloatingBarRow>
-  );
-}
-
-function SearchLoadingIndicator({ loading, label }: { loading: boolean; label: string }) {
+function FileSearchLoadingIndicator({ loading, label }: { loading: boolean; label: string }) {
   return (
     <View style={styles.fileSearchStatus} testID="command-center-file-search-status">
       {loading ? (
@@ -2357,6 +2245,24 @@ const styles = StyleSheet.create((theme) => ({
   },
   growingInput: { flex: 1, minWidth: 0 },
   searchRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  searchModes: {
+    paddingHorizontal: theme.spacing[3],
+    paddingBottom: theme.spacing[2],
+    gap: theme.spacing[1],
+  },
+  searchModeButtons: { flexDirection: "row", gap: theme.spacing[1] },
+  searchModeButton: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: theme.spacing[3],
+    borderRadius: theme.borderRadius.md,
+  },
+  searchDescription: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.sm,
+    lineHeight: 18,
+  },
+  searchArchivedRow: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   fileSearchStatus: { width: 14, height: 14, alignItems: "center", justifyContent: "center" },
   results: { flex: 1 },
   // Sections and rows take their height from list-metrics; these styles only place content in it.

@@ -106,24 +106,10 @@ import {
   SidebarWorkspaceMenu,
 } from "@/components/sidebar/sidebar-workspace-menu";
 import { useLongPressDragInteraction } from "@/components/sidebar/use-long-press-drag-interaction";
-import {
-  SidebarSectionBody,
-  SidebarSectionHeader,
-} from "@/components/sidebar/sidebar-section-header";
-import { WorkspacesSectionHeader } from "@/components/sidebar/workspaces-section-header";
-import { SidebarGroupLink, SidebarShowMoreLink } from "@/components/sidebar/sidebar-group-link";
-import {
-  createWorkspaceVisibilityPolicy,
-  selectCollapsedRow,
-  selectSidebarGroupVisibility,
-} from "@/components/sidebar/sidebar-group-visibility";
-import {
-  registerSidebarVisibleWorkspaceKeysReader,
-  useIsSidebarSelectionMode,
-  useIsWorkspaceBulkSelected,
-  useSidebarSelectionStore,
-  useWorkspaceSelectionPress,
-} from "@/sidebar-selection";
+import { SidebarSectionHeader } from "@/components/sidebar/sidebar-section-header";
+import { SidebarRecentsSection } from "@/components/sidebar/sidebar-recents-section";
+import { SidebarGroupToggleRow } from "@/components/sidebar/sidebar-group-toggle-row";
+import { createWorkspaceVisibilityPolicy } from "@/components/sidebar/sidebar-group-visibility";
 import { useLimitedSidebarGroup } from "@/components/sidebar/use-limited-sidebar-group";
 import {
   SidebarWorkspaceRowFrame,
@@ -2660,10 +2646,21 @@ function ProjectModeList({
           )}
         </View>
       ) : null}
-      {showWorkspacesHeader ? (
-        <WorkspacesSectionHeader ruled={pinnedChats.length > 0} peek={workspacesPeek !== null} />
-      ) : null}
-      {showWorkspacesHeader ? workspacesSectionBody : workspacesBody}
+      <SidebarRecentsSection onChatPress={onWorkspacePress} />
+      {/* The header carries the display menu, which is the only way back out of a filter, so it
+        stays for as long as a filter is what emptied the list. It is absent only when the
+        sidebar is genuinely empty, where a section heading would sit over nothing.
+        Every filter that can empty this branch needs a term here: a project filter pinned to a
+        project whose chats are all pinned leaves `unpinnedProjects` empty, and without its term
+        the header would go with it, taking the only route back to the filter page. */}
+      {unpinnedProjects.length > 0 ||
+      hasActiveHostFilter ||
+      hasActiveProjectFilter ||
+      sidebarFilterEmpty
+        ? listHeaderComponent
+        : null}
+      {sidebarFilterEmpty ? <SidebarFilterEmptyState /> : projectBody}
+      {listFooterComponent}
     </>
   );
 
