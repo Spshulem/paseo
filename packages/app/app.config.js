@@ -130,7 +130,7 @@ export default {
       ...(variant.googleServiceInfoPlist
         ? { googleServicesFile: variant.googleServiceInfoPlist }
         : {}),
-      buildNumber: appVariant === "groups" ? "16000003" : nativeReleaseVersion.iosBuildNumber,
+      buildNumber: appVariant === "groups" ? "16001001" : nativeReleaseVersion.iosBuildNumber,
     },
     android: {
       adaptiveIcon: {
