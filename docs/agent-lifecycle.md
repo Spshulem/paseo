@@ -162,55 +162,11 @@ Users can also detach an existing subagent from the subagents track. Detach is d
 
 Agent-originated messages and automatic notifications share a recipient-daemon delivery module. The daemon saves a queued message, then acknowledges it with a receipt, before provider dispatch. The module keeps one ordered queue per recipient, and the recipient reads its prompts in the order the daemon admitted them. Nothing overtakes an older queued message. A prompt takes its place when the daemon admits it, even while the provider is still starting an earlier turn, and a message stays in the queue until the turn that carries it starts. The turn has started when the agent manager acknowledges the run start; a turn that fails after that point is not delivered again.
 
-Any sender picks `queue`, `steer`, or `interrupt` with `activeTurnBehavior`. Agent senders and finish notifications default to `steer` (falling back to `queue` on providers without `steerActiveTurn`); non-agent senders (app, CLI, plugins, Hub, top-level MCP) default to `interrupt` (or `steer` in composer settings). Each kind of prompt is released this way:
-
-- **`queue`** waits for any running or starting turn (including compaction) to end on its own or fail, then delivers the queued prompts together. The daemon releases it when it observes the recipient settle; a two-second timer also retries. On an idle recipient, agent messages wait two quiet seconds (steady arrivals cannot hold that window open past ten seconds); a non-agent queued message skips that quiet window and starts a turn at once. A non-agent queued message is sent unwrapped when dispatched alone, and in a `kind="user-message"` envelope when it shares a prompt with other messages.
-- **`steer`** from an agent sender enters the running turn without cutting it, carrying earlier agent-queued messages ahead of it while leaving human-queued items untouched in the queue. Finish notifications batch across the two-second quiet window before steering so parallel completions arrive together. If the provider cannot steer (`canSteer` is false, e.g., ACP agents) or rejects steering mid-turn without ending the turn, the daemon keeps the message queued until the turn ends rather than interrupting it.
-- **`interrupt`** is dispatched at admission the same way, replacing the running turn and carrying earlier non-human-queued messages ahead of it.
-- **A person's direct prompt** (`steer` or `interrupt` from app, CLI, plugins, Hub, or top-level MCP) runs immediately by itself and does **not** sweep queued messages. Queued messages stay intact in the queue track and dispatch once the turn settles, unless the queue is behind a staged provider switch (where the switch queues behind items meant for the current provider). When a non-command, non-resume direct human prompt succeeds on a held queue (after Stop or a refused start), it reopens the held queue so remaining queued items resume after the turn ends.
-- **Stop** (the stop button, Escape, `cancel_agent`, a Hub interrupt) starts nothing. Messages admitted before the Stop are held, not dropped, including an interrupt whose turn had not started yet. Held items wait until reopened by a direct non-command prompt, a newly admitted message, or explicit Send now (`promote`). A queue step or dispatch decided before the Stop is void, and the queue is held again when the message that reopened it is withdrawn. A replacing prompt, a reload, and a rewind are not a Stop. Neither is `cancel_agent` on a recipient with no running or starting turn: it stops nothing, reports that it canceled no run, and a queued message keeps its quiet window.
-
-The queued receipt carries the applied behavior and guidance text for the sender. The text comes from two facts known at admission: whether the recipient has a running turn, and whether its provider can steer (`AgentManager.canSteer`, which is true when the session offers `steerActiveTurn`). It does not wait for the outcome. Guidance for a message queued behind a running turn tells the sender to send a short `steer` or `interrupt` follow-up instead of resending, because an agent follow-up carries earlier agent-queued messages ahead of it. On non-steering providers, queued `steer` reports as `queue` and notes that `steer` waits until the turn ends. The MCP tool, the WebSocket `send_agent_message_response`, the CLI, and the connected-host path all relay this one text.
-
-Older CLIs and connected hosts send an explicit `steer` for every default agent send. The daemon reads an agent sender's `steer` as `queue` unless the client advertises the `agent_active_turn_behaviors` capability. A new client talking to a daemon without `server_info.features.agentActiveTurnBehaviors` sends no behavior for `queue` and refuses a `steer`. A new client talking to a daemon without `server_info.features.nonAgentMessageQueue` refuses a non-agent `queue` before sending.
-
-A command the provider accepts out of band is the one exception to admission order: it runs alone without ending the turn. A queued command runs ahead of older messages, and a `steer` or `interrupt` that runs this way takes no queued message along. A person's command leaves the queue where it is. A prompt is a command when it starts with a slash and a name that has no second slash, so `/compact` is one and `/tmp/build.log is stale` is plain text.
-
-One provider prompt has one session mode. A batch released by a steer, an interrupt, or a person's prompt uses the latest explicit choice in it, the person's own first. Queued messages with conflicting choices keep separate ordered dispatches.
-
-A provider switch can wait in the queue too (`agent.provider.switch.request` with
-`activeTurnBehavior: "queue"`). The message carries the target provider and settings, shares a prompt
-with nothing, and divides the queue: what is ahead of it goes to the current provider, and it and
-what follows go to the target. A direct provider switch queues right behind any items queued for
-the current provider so those items dispatch first. Promoting the switch cuts the running turn once the target is known to be usable. A chat
-already on the target takes the message and its settings as a plain prompt. A switch that fails keeps
-the message and holds the queue; the reason is in the daemon log.
-
-The queue is saved in `$PASEO_HOME/paseo.db` ([data model](data-model.md#agent-message-queues)),
-and a message is saved before its receipt is sent. Inline images are first saved as uploads, so the
-queue holds references. An empty message is refused, and a recipient holds at most 100
-messages.
-
-A message is marked `dispatching` before the provider can receive it and removed when the provider
-admits it. A dispatch that fails transiently (busy/non-steering turn, run-start timeout, mode/RPC
-error, or rejected start) returns the batch to the queue rather than deleting it; non-busy failures
-also hold the queue until the next prompt reopens it. Only pre-dispatch unresolvable payloads (such
-as missing local attachments) or rejected out-of-band commands are discarded so they do not block later messages.
-
-Shutdown does not send the queue. It waits only for dispatches already in flight, and everything
-else stays saved, held messages included. Closing an idle runtime keeps the queue. Archiving or
-deleting the agent clears it.
-
-Bootstrap restores queues before restart recovery resumes agents, and before finish subscriptions,
-change-request watches, and ingress start. A held queue stays held. Other queues are sent, after the
-resume prompt for an agent that restart recovery resumes. A crash can leave a message marked
-`dispatching`, so the daemon looks for it in the recipient's history: a message found there is
-removed, and one not found, or whose history cannot be read, is sent again.
-
-A client that retries a queued message with the same `messageId` is acknowledged again at once. The
-completed send receipt is written after dispatch, and a different request under that `messageId`
-conflicts. Completion waits cover queued admission within their original timeout and cancellation
-scope, and return at permission checkpoints and when the queue is held.
+The daemon's pending message window is in memory. Clean shutdown flushes it before closing agents;
+an abrupt daemon crash can lose queued prompts. A durable send receipt remains pending until actual
+dispatch acknowledgment. Completion waits cover queued admission within their original timeout and
+cancellation scope, and return permission checkpoints while messages are waiting. The composer queue
+is stored per host on the device. It survives reopening the app but does not sync between devices.
 
 Finish notification intent has a separate daemon-owned lifetime. The finish-subscriptions module
 persists caller, child, host, and ownership policy through an injectable store; its JSON adapter uses

@@ -46,6 +46,8 @@ import { StyleSheet } from "react-native-unistyles";
 import invariant from "tiny-invariant";
 import { SidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { ScreenHeader } from "@/components/headers/screen-header";
+import { BackButton } from "@/components/headers/compact-header";
+import { useChatBack } from "@/navigation/use-chat-back";
 import { MenuHeader } from "@/components/headers/menu-header";
 import { resolveWorkspaceLayoutMode } from "@/shell-layout/layout-mode";
 import {
@@ -1546,26 +1548,13 @@ function WorkspaceScreenContent({
     return target.terminalId;
   }, [focusedPaneTabState.activeTab]);
 
-  const {
-    displayedRouteState: displayedWorkspaceRouteState,
-    revealHolds,
-    isHoldingHandoff,
-    isPaneRouteFocused,
-    effectivePaneFocusSuspended,
-  } = usePostUnarchiveWorkspaceRouteState({
+  const onChatBack = useChatBack({
     serverId: normalizedServerId,
     workspaceId: normalizedWorkspaceId,
-    persistenceKey,
-    hasActiveWorkspace: workspaceDescriptor !== null,
-    hasHydratedWorkspaceLayoutStore,
-    hasHydratedAgents,
-    autoOpenAgentIds: workspaceAgentVisibility.autoOpenAgentIds,
-    hiddenAgentIds,
-    uiTabs,
-    visibleAgentIds,
-    routeState: workspaceRouteState,
+    agentId: focusedPaneAgentId,
     isRouteFocused,
-    paneFocusSuspended,
+    isMobile,
+    workspacePanelActive,
   });
 
   useEffect(() => {
@@ -3052,6 +3041,7 @@ function WorkspaceScreenContent({
           left={
             <>
               <SidebarMenuToggle />
+              {onChatBack ? <BackButton onBack={onChatBack} testID="workspace-chat-back" /> : null}
               <WorkspaceHeaderTitleBar
                 isLoading={isWorkspaceHeaderLoading}
                 title={workspaceHeaderTitle}
@@ -3082,7 +3072,7 @@ function WorkspaceScreenContent({
       headerRight,
       isWorkspaceHeaderLoading,
       normalizedServerId,
-      normalizedWorkspaceId,
+      onChatBack,
       openImportSheet,
       showScreenHeader,
       showWorkspaceSetup,
@@ -3170,6 +3160,10 @@ function WorkspaceScreenContent({
           subtitle={workspaceHeaderSubtitle}
           isSubtitleDistinct={isWorkspaceHeaderSubtitleDistinct}
           serverId={normalizedServerId}
+          onToggleExplorer={handleToggleExplorerSidebar}
+          onChatBack={onChatBack}
+          explorerToggleLabel={explorerSidebarToggleLabel}
+          explorerToggleAccessibilityState={explorerSidebarToggleAccessibilityState}
         >
           <WorkspaceHeaderMenuMobile
             pane={paneTabs?.actions.pane}
@@ -3218,6 +3212,7 @@ function WorkspaceScreenContent({
       isWorkspaceHeaderSubtitleDistinct,
       normalizedServerId,
       normalizedWorkspaceId,
+      onChatBack,
       openImportSheet,
       showCreateBrowserTab,
       showWorkspaceSetup,

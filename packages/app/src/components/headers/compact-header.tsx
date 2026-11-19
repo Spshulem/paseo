@@ -40,7 +40,8 @@ interface CompactHeaderProps {
   loading?: boolean;
   /** Icon actions inherit the island chrome through the shared button primitives. */
   actions?: ReactNode;
-  testID?: string;
+  /** Return to the prior chat without replacing the sidebar menu. */
+  onChatBack?: () => void;
 }
 
 /**
@@ -60,7 +61,7 @@ export function CompactHeader({
   subtitle,
   loading = false,
   actions,
-  testID,
+  onChatBack,
 }: CompactHeaderProps) {
   const insets = useSafeAreaInsets();
   const inTopBand = useTopBand() !== null;
@@ -79,28 +80,11 @@ export function CompactHeader({
 
   return (
     <IconButtonChromeProvider value="header-island">
-      <TitlebarDragSurface style={styles.chromeContainer}>
-        <WindowChromeSafeArea placement="inline">
-          <View style={rootStyle} testID={testID}>
-            <View
-              style={[
-                usesTitlebarHeight ? styles.titlebarRow : styles.row,
-                inDesktopTitlebar && styles.desktopTitlebarDividerSpace,
-              ]}
-            >
-              <View style={styles.island}>
-                {navigation === "menu" ? <SidebarMenuToggle /> : <BackButton onBack={onBack} />}
-              </View>
-              <View style={styles.titleGroup}>
-                <CompactHeaderTitle
-                  loading={loading}
-                  title={title}
-                  titleTestID={titleTestID}
-                  subtitle={subtitle}
-                />
-              </View>
-              {actions ? <View style={styles.actionsIsland}>{actions}</View> : null}
-            </View>
+      <View style={rootStyle}>
+        <View style={inTopBand ? styles.topBandRow : styles.row}>
+          <View style={styles.island}>
+            {navigation === "menu" ? <SidebarMenuToggle /> : <BackButton onBack={onBack} />}
+            {onChatBack ? <BackButton onBack={onChatBack} testID="workspace-chat-back" /> : null}
           </View>
         </WindowChromeSafeArea>
       </TitlebarDragSurface>
@@ -133,7 +117,13 @@ function CompactHeaderTitle({
   );
 }
 
-function BackButton({ onBack }: { onBack?: () => void }) {
+export function BackButton({
+  onBack,
+  testID = "header-back-button",
+}: {
+  onBack?: () => void;
+  testID?: string;
+}) {
   const { t } = useTranslation();
   const handlePress = useCallback(() => {
     if (onBack) {
@@ -148,7 +138,7 @@ function BackButton({ onBack }: { onBack?: () => void }) {
       tooltipLabel={t("common.actions.back")}
       tooltipKeys={NO_SHORTCUT}
       tooltipSide="right"
-      testID="header-back-button"
+      testID={testID}
       accessibilityRole="button"
       accessibilityLabel={t("common.actions.back")}
     >

@@ -19,7 +19,10 @@ interface CompactWorkspaceHeaderProps {
   title: string;
   subtitle: string;
   isSubtitleDistinct: boolean;
-  explorerAction: ReactNode;
+  onToggleExplorer: () => void;
+  onChatBack?: () => void;
+  explorerToggleLabel: string;
+  explorerToggleAccessibilityState: { expanded: boolean };
   tabSwitcher: ReactNode;
   inDesktopTitlebar: boolean;
   /** Workspace overflow menu. */
@@ -35,7 +38,10 @@ export function CompactWorkspaceHeader({
   title,
   subtitle,
   isSubtitleDistinct,
-  explorerAction,
+  onToggleExplorer,
+  onChatBack,
+  explorerToggleLabel,
+  explorerToggleAccessibilityState,
   children,
   tabSwitcher,
   inDesktopTitlebar,
@@ -77,6 +83,7 @@ export function CompactWorkspaceHeader({
           titleTestID="workspace-header-title"
           subtitle={projectRow}
           loading={isLoading}
+          onChatBack={onChatBack}
           actions={actionsInBar ? undefined : actions}
         />
       ) : null}
