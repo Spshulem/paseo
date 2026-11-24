@@ -185,6 +185,32 @@ describe("AgentDirectoryReplica", () => {
     store.clearSession(serverId);
   });
 
+  it("notifies the queue owner exactly once when a stream turn closes", () => {
+    const serverId = "agent-replica-stream-stop";
+    const store = useSessionStore.getState();
+    store.initializeSession(serverId, null as unknown as DaemonClient);
+    const stopped: string[] = [];
+    const replica = new AgentDirectoryReplica(
+      serverId,
+      (agentId) => stopped.push(agentId),
+      () => undefined,
+    );
+    replica.commitSnapshot([entry(payload("agent"))], []);
+    // An idle agent in a snapshot drains a composer queue restored while the app was closed.
+    expect(stopped).toEqual(["agent"]);
+    stopped.length = 0;
+    replica.applyTurnLiveness("agent", {
+      type: "stream_open",
+      turn: { turnId: "turn-1", startedAt: null },
+    });
+
+    replica.applyTurnLiveness("agent", { type: "stream_close", turnId: "turn-1" });
+    replica.applyTurnLiveness("agent", { type: "stream_close", turnId: "turn-1" });
+
+    expect(stopped).toEqual(["agent"]);
+    store.clearSession(serverId);
+  });
+
   it("preserves cancellation state when the same active turn is snapshotted", () => {
     const serverId = "agent-replica-cancellation-snapshot";
     const store = useSessionStore.getState();
