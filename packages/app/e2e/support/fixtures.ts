@@ -186,32 +186,47 @@ const test = daemonTest.extend<{
             const rawExtraHosts = localStorage.getItem(extraHostsKey);
             const extraHosts = rawExtraHosts ? JSON.parse(rawExtraHosts) : [];
 
-            // Hard-reset anything that could point to a developer's real daemon.
-            localStorage.setItem("@paseo:daemon-registry", JSON.stringify([daemon, ...extraHosts]));
-            localStorage.removeItem("@paseo:settings");
-            localStorage.setItem("@paseo:create-agent-preferences", JSON.stringify(preferences));
-            // New installs collapse finished turns; specs assert on the rows inside them, so they
-            // start from the full chat unless they seed their own settings.
-            if (!localStorage.getItem("@paseo:app-settings")) {
-              localStorage.setItem("@paseo:app-settings", JSON.stringify({ chatDisplay: "full" }));
-            }
-            // The shared daemon often has no projects, which would open first-run setup over the app.
-            if (onboardingCompleted && !localStorage.getItem("@paseo:onboarding")) {
-              localStorage.setItem(
-                "@paseo:onboarding",
-                JSON.stringify({ completedAt: new Date(0).toISOString() }),
-              );
-            }
-          },
-          {
-            daemon: testDaemon,
-            preferences: createAgentPreferences,
-            seedNonce,
-            extraHostsKey: EXTRA_HOSTS_KEY,
-            onboardingCompleted: e2eOnboardingCompleted,
-          },
-        );
-      }
+          // Hard-reset anything that could point to a developer's real daemon.
+          localStorage.setItem("@paseo:daemon-registry", JSON.stringify([daemon, ...extraHosts]));
+          localStorage.removeItem("@paseo:settings");
+          localStorage.setItem("@paseo:create-agent-preferences", JSON.stringify(preferences));
+          // New installs collapse finished turns; specs assert on the rows inside them, so they
+          // start from the full chat unless they seed their own settings. This build defaults
+          // Default send to Queue; specs are written against Steer and opt into Queue with
+          // `configureComposerQueueSend`.
+          if (!localStorage.getItem("@paseo:app-settings")) {
+            localStorage.setItem(
+              "@paseo:app-settings",
+              JSON.stringify({ chatDisplay: "full", sendBehavior: "steer" }),
+            );
+          }
+          // Recents lists the same chats as their tabs and sits above the workspace list; specs
+          // written before it start with it collapsed so names and row positions stay unique.
+          if (!localStorage.getItem("sidebar-collapsed-sections")) {
+            localStorage.setItem(
+              "sidebar-collapsed-sections",
+              JSON.stringify({
+                state: { collapsedWorkspaceGroupKeys: ["sidebar:recents"] },
+                version: 0,
+              }),
+            );
+          }
+          // The shared daemon often has no projects, which would open first-run setup over the app.
+          if (onboardingCompleted && !localStorage.getItem("@paseo:onboarding")) {
+            localStorage.setItem(
+              "@paseo:onboarding",
+              JSON.stringify({ completedAt: new Date(0).toISOString() }),
+            );
+          }
+        },
+        {
+          daemon: testDaemon,
+          preferences: createAgentPreferences,
+          seedNonce,
+          extraHostsKey: EXTRA_HOSTS_KEY,
+          onboardingCompleted: e2eOnboardingCompleted,
+        },
+      );
 
       await provide();
 
