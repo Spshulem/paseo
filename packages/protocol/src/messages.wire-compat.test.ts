@@ -8,6 +8,7 @@ import {
   AgentStreamEventPayloadSchema,
   AgentTimelineItemPayloadSchema,
   ServerInfoStatusPayloadSchema,
+  SessionInboundMessageSchema,
   SessionOutboundMessageSchema,
   WSHelloMessageSchema,
   WorkspaceSetupSnapshotSchema,
@@ -326,32 +327,26 @@ describe("wire schema compatibility", () => {
     });
   });
 
-  test("server info accepts optional machineKind and older clients drop it cleanly", () => {
-    const legacyServerInfo = z.object({
-      status: z.literal("server_info"),
-      serverId: z.string().trim().min(1),
-      hostname: z.string().nullable().optional(),
-      version: z.string().nullable().optional(),
-    });
-    const withKind = {
-      status: "server_info",
-      serverId: "macbook-server",
-      hostname: "mbp.local",
-      version: "0.9.5",
-      machineKind: "laptop",
-    };
+  test("model requests switch providers only when they name one", () => {
+    const request = {
+      type: "set_agent_model_request",
+      agentId: "agent-1",
+      modelId: "gpt-5.4",
+      requestId: "req-1",
+    } as const;
 
-    expect(ServerInfoStatusPayloadSchema.parse(withKind).machineKind).toBe("laptop");
-    expect(
-      ServerInfoStatusPayloadSchema.parse({ ...withKind, machineKind: null }).machineKind,
-    ).toBeNull();
+    expect(SessionInboundMessageSchema.parse(request)).toEqual(request);
+    expect(SessionInboundMessageSchema.parse({ ...request, switchToProvider: "codex" })).toEqual({
+      ...request,
+      switchToProvider: "codex",
+    });
     expect(
       ServerInfoStatusPayloadSchema.parse({
         status: "server_info",
-        serverId: "older-server",
-      }).machineKind,
-    ).toBeUndefined();
-    expect(legacyServerInfo.parse(withKind)).not.toHaveProperty("machineKind");
+        serverId: "switching-server",
+        features: { agentProviderSwitch: true, agentProviderSwitchAntigravity: true },
+      }).features,
+    ).toEqual({ agentProviderSwitch: true, agentProviderSwitchAntigravity: true });
   });
 
   test("assistant timeline message ids are optional on the wire", () => {

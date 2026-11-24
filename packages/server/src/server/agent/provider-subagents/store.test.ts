@@ -3,16 +3,24 @@ import type { AgentTimelineItem } from "../agent-sdk-types.js";
 import { AgentTimeline } from "../timeline/index.js";
 import { ProviderSubagentStore } from "./store.js";
 
-function spawningCall(callId: string): AgentTimelineItem {
-  return {
-    type: "tool_call",
-    callId,
-    name: "Task",
-    status: "completed",
-    error: null,
-    detail: { type: "unknown", input: null, output: null },
-  };
-}
+describe("ProviderSubagentStore", () => {
+  test("does not count unfinished transcript entries as live work", () => {
+    const subagents = new ProviderSubagentStore();
+    const running = { type: "upsert", id: "child", status: "running" } as const;
+    subagents.apply("parent", "claude", running, "history");
+    expect(subagents.list("parent")[0]?.status).toBe("running");
+    expect(subagents.hasLiveRunning("parent")).toBe(false);
+
+    subagents.apply("parent", "claude", running);
+    expect(subagents.hasLiveRunning("parent")).toBe(true);
+    subagents.apply("parent", "claude", { ...running, status: "completed" }, "history");
+    expect(subagents.hasLiveRunning("parent")).toBe(true);
+    subagents.apply("parent", "claude", { ...running, status: "completed" });
+    expect(subagents.hasLiveRunning("parent")).toBe(false);
+  });
+
+  test("keeps provider children and their timelines scoped to the parent agent", () => {
+    const subagents = new ProviderSubagentStore();
 
 describe("ProviderSubagentStore", () => {
   test("keeps provider children and their timelines scoped to the parent agent", async () => {
