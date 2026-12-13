@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import { useShallow } from "zustand/shallow";
-import { Settings2 } from "lucide-react-native";
+import Settings2 from "lucide-react-native/icons/settings-2";
 import { readSelectOption, type ComposerOptionControls } from "@/agent-controls/option-controls";
 import { formatThinkingOptionLabel } from "@/agent-controls/labels";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
@@ -23,10 +23,24 @@ import {
 import { filterSelectableModels } from "@/provider-selection/model-catalog";
 import { useSessionStore } from "@/stores/session-store";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { useDraftProviderOptions } from "@/hooks/use-draft-provider-options";
+import {
+  clearStagedProviderSwitch,
+  isStagedProviderSwitchInFlight,
+  type StagedProviderSwitch,
+  useStagedProviderSwitch,
+  useStagedProviderSwitchStore,
+} from "@/composer/provider-switch";
+import {
+  setLiveAgentModel,
+  setLiveAgentOptions,
+  setLiveAgentThinkingOption,
+} from "@/composer/agent-mutations";
 import { resolveProviderDefinition } from "@/utils/provider-definitions";
 import { mergeProviderPreferences, useFormPreferences } from "@/hooks/use-form-preferences";
 import {
   AgentModeControl,
+  useAgentModeCycleShortcut,
   useLiveAgentModeControl,
   type AgentModeControlValue,
 } from "@/composer/agent-controls/mode-control";
@@ -45,7 +59,8 @@ import {
   resolveAgentModelSelection,
   resolveProviderSnapshotEntry,
 } from "@/composer/agent-controls/utils";
-import { useIsCompactFormFactor } from "@/constants/layout";
+import { COMPACT_CONTENT_WIDTH, useIsCompactFormFactor } from "@/constants/layout";
+import { useViewportSnapshot } from "@/shell-layout/viewport-context";
 import {
   controlSizingForLayout,
   TOOLBAR_CONTROL_GAP,
@@ -55,14 +70,13 @@ import {
 } from "@/components/ui/control-geometry";
 import { readMeasuredWidth } from "@/hooks/use-container-width";
 import { useToast } from "@/contexts/toast-context";
-import { confirmDialog } from "@/utils/confirm-dialog";
 import { toErrorMessage } from "@/utils/error-messages";
 import { showProviderNoticeToast } from "@/utils/provider-notice-toast";
 import {
   useAgentControlCommandCenterActions,
   type AgentControlCommandCenterSource,
 } from "@/command-center/agent-control-registration";
-import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
+import { useShortcutKeys } from "@/keyboard";
 import { useComposerKeyboardScope } from "@/composer/keyboard-scope";
 import {
   composerToolbarGeometry,
@@ -84,6 +98,7 @@ import {
   useModelPickerShortcut,
 } from "@/composer/agent-controls/control-items";
 import { CompactModelSheet } from "@/composer/agent-controls/model-sheet";
+import type { AgentSheetControls } from "@/composer/agent-controls/sheet-home";
 import { useComposerSheetBridge } from "@/composer/agent-controls/sheet-bridge";
 import { draftComposerAgent } from "@/composer/draft/composer-agent";
 import { agentComposer } from "@/composer/agent-composer";
@@ -98,11 +113,13 @@ import {
 import {
   useAgentProfileEditor,
   useAgentProfilePicker,
+  type AgentProfile,
   type AgentProfileApplyTarget,
   type AgentProfileEditorControls,
   type AgentProfilePicker,
   type AgentProfileSeed,
   type DraftAgentProfileControls,
+  type MaterializedAgentProfile,
 } from "@/agent-profiles";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
 
@@ -129,7 +146,7 @@ interface ControlledAgentControlsProps {
   agentProfiles?: AgentProfilePicker | null;
   onApplyAgentProfile?: (profileId: string) => void;
   onEditAgentProfiles?: () => void;
-  onCreateAgentProfile?: (seed: AgentProfileSeed) => void;
+  onCreateAgentProfile?: (seed: AgentProfileSeed) => Promise<AgentProfile | null> | void;
   onEditAgentProfile?: (profileId: string) => void;
   optionControls?: ComposerOptionControls;
   onDropdownClose?: () => void;
@@ -271,7 +288,7 @@ function useEditAgentProfilesNavigation(
 ): (() => void) | undefined {
   const handleEdit = useCallback(() => {
     if (!serverId) return;
-    router.push(buildSettingsHostSectionRoute(serverId, "agents"));
+    router.push(buildSettingsHostSectionRoute(serverId, "agent-profiles"));
   }, [serverId]);
   return serverId && isSupported ? handleEdit : undefined;
 }
@@ -280,14 +297,14 @@ function resolveAgentProfileEditorActions(
   isSupported: boolean,
   editor: AgentProfileEditorControls,
 ): {
-  create?: (seed: AgentProfileSeed) => void;
+  create?: (seed: AgentProfileSeed) => Promise<AgentProfile | null>;
   edit?: (profileId: string) => void;
 } {
   if (!isSupported) {
     return {};
   }
   return {
-    create: editor.openCreateFromModel,
+    create: editor.quickCreateFromModel,
     edit: editor.openEdit,
   };
 }
@@ -366,8 +383,6 @@ type AgentControlsSlice = {
   controls: AgentOptionControl[] | undefined;
   runtimeThinkingOptionId: string | null;
   thinkingOptionId: string | null | undefined;
-  lastUsage: unknown;
-  metadata: Record<string, JsonValue> | undefined;
 } | null;
 
 function selectAgentControlsSlice(
@@ -388,8 +403,6 @@ function selectAgentControlsSlice(
     controls: currentAgent.controls,
     runtimeThinkingOptionId: currentAgent.runtimeInfo?.thinkingOptionId ?? null,
     thinkingOptionId: currentAgent.thinkingOptionId,
-    lastUsage: currentAgent.lastUsage,
-    metadata: currentAgent.metadata,
   };
 }
 
@@ -427,6 +440,30 @@ function densityFolds(density: ComposerControlDensity): boolean {
   return resolveComposerControlPresentation(density).foldControls;
 }
 
+function resolveEffectiveControlDensity(input: {
+  density: ComposerControlDensity;
+  isCompact: boolean;
+}): ComposerControlDensity {
+  if (input.isCompact && !densityFolds(input.density)) {
+    return "compact";
+  }
+  return input.density;
+}
+
+function resolveControlsCompactMode(input: {
+  viewportWidth: number;
+  isCompactLayout: boolean | undefined;
+  isCompactFormFactor: boolean;
+}): boolean {
+  // A viewport narrower than COMPACT_CONTENT_WIDTH (500pt) guarantees the composer is compact
+  // synchronously on Frame 1 before `useContainerWidthBelow`'s `onLayout` fires, while 500..599pt
+  // windows keep their container-measured non-folded density.
+  if (input.viewportWidth < COMPACT_CONTENT_WIDTH) {
+    return true;
+  }
+  return input.isCompactLayout ?? input.isCompactFormFactor;
+}
+
 function ControlledAgentControls({
   provider,
   modelOptions,
@@ -455,7 +492,12 @@ function ControlledAgentControls({
 }: ControlledAgentControlsProps) {
   const { t } = useTranslation();
   const isCompactFormFactor = useIsCompactFormFactor();
-  const isCompact = isCompactLayout ?? isCompactFormFactor;
+  const { width: viewportWidth } = useViewportSnapshot();
+  const isCompact = resolveControlsCompactMode({
+    viewportWidth,
+    isCompactLayout,
+    isCompactFormFactor,
+  });
   // Control sizes follow the window layout, as the toolbar's stylesheet does. A narrow pane in a
   // wide window (`isCompactLayout`) changes which labels show, never how large a control is.
   const toolbarSizing = controlSizingForLayout(isCompactFormFactor);
@@ -463,6 +505,7 @@ function ControlledAgentControls({
   const { fontScale } = useWindowDimensions();
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
   const [openSelector, setOpenSelector] = useState<string | null>(null);
+  useAgentModeCycleShortcut(modeControl);
   // A compact composer always folds its controls into the model sheet; the width budget only
   // decides whether the model keeps its label.
   const minimumDensity: ComposerControlDensity = isCompact ? "compact" : "full";
@@ -520,7 +563,14 @@ function ControlledAgentControls({
     }),
     [canSelectModel, canSelectThinking, featureControls, fontScale, modeControl, pluginItemsWidth],
   );
-  const presentation = useMemo(() => resolveComposerControlPresentation(density), [density]);
+  // When a mounted composer enters compact mode across a viewport resize, fold synchronously on
+  // the same render so the desktop model selector never flashes or intercepts a click/shortcut
+  // before `updateDensityForWidth` commits.
+  const effectiveDensity = resolveEffectiveControlDensity({ density, isCompact });
+  const presentation = useMemo(
+    () => resolveComposerControlPresentation(effectiveDensity),
+    [effectiveDensity],
+  );
   const layoutContextValue = useMemo(
     () => ({
       glyphs: toolbarGeometry.glyphs,
@@ -702,10 +752,8 @@ function ControlledAgentControls({
             isModelLoading={isModelLoading}
             canSelectModel={canSelectModel}
             modelSelectorProviders={effectiveModelSelectorProviders}
-            openSelector={openSelector}
             displayThinking={thinking ? displayThinking : null}
             handleSheetModelSelect={handleSheetModelSelect}
-            handleSheetOpenChange={setOpenSelector}
             modeControl={modeControl}
             glyphs={layoutContextValue.glyphs}
             showLabels={presentation.showModelLabel}
@@ -734,7 +782,7 @@ interface AgentControlsContentProps {
   featureItems: ComposerControlItem[];
   onApplyAgentProfile?: (profileId: string) => void;
   onEditAgentProfiles?: () => void;
-  onCreateAgentProfile?: (seed: AgentProfileSeed) => void;
+  onCreateAgentProfile?: (seed: AgentProfileSeed) => Promise<AgentProfile | null> | void;
   onEditAgentProfile?: (profileId: string) => void;
   onDropdownClose?: () => void;
   onModelSelectorOpen?: () => void;
@@ -745,14 +793,14 @@ interface AgentControlsContentProps {
   isModelLoading: boolean;
   canSelectModel: boolean;
   modelSelectorProviders: ProviderSelectorProvider[];
-  openSelector: string | null;
-  handleSheetOpenChange: (id: string | null) => void;
   modeControl?: AgentModeControlValue | null;
   glyphs: ToolbarGlyphs;
   modelSelectorServerId: string | null;
 }
 
 interface DesktopAgentControlsContentProps extends AgentControlsContentProps {
+  openSelector: string | null;
+  handleSheetOpenChange: (id: string | null) => void;
   handleDesktopModelSelect: (providerId: string, modelId: string) => void;
   handleToolbarOpenChange: (id: string | null) => void;
   presentation: ComposerControlPresentation;
@@ -837,7 +885,6 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
             isRetryingProvider={isRetryingModelProvider}
             serverId={modelSelectorServerId}
             desktopPlacement="top-start"
-            desktopMinWidth={360}
             toolbar={modelToolbar}
           />
         </View>
@@ -931,10 +978,8 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     isModelLoading,
     canSelectModel,
     modelSelectorProviders,
-    openSelector,
     displayThinking,
     handleSheetModelSelect,
-    handleSheetOpenChange,
     modeControl,
     glyphs,
     showLabels,
@@ -942,27 +987,13 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     canSwitchProvider,
   } = props;
 
-  const sheetControls = (
-    <View style={styles.combinedSheetControls} testID="agent-controls-combined-sheet-controls">
-      <ComposerControls
-        items={thinkingItems}
-        surface="sheet"
-        disabled={disabled}
-        openId={openSelector}
-        onOpenIdChange={handleSheetOpenChange}
-      />
-
-      {modeControl ? <AgentModeControl {...modeControl} surface="sheet" /> : null}
-
-      <ComposerControls
-        items={featureItems}
-        surface="sheet"
-        disabled={disabled}
-        openId={openSelector}
-        onOpenIdChange={handleSheetOpenChange}
-      />
-      <PluginComposerItems serverId={modelSelectorServerId} surface="sheet" />
-    </View>
+  const sheetControls = useMemo<AgentSheetControls>(
+    () => ({ thinkingItems, featureItems, modeControl: modeControl ?? null }),
+    [featureItems, modeControl, thinkingItems],
+  );
+  const pluginItems = useMemo(
+    () => <PluginComposerItems serverId={modelSelectorServerId} surface="sheet" />,
+    [modelSelectorServerId],
   );
 
   return canSelectModel ? (
@@ -989,9 +1020,9 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
       glyphs={glyphs}
       showLabels={showLabels}
       canSwitchProvider={canSwitchProvider}
-    >
-      {sheetControls}
-    </CompactModelSheet>
+      controls={sheetControls}
+      pluginItems={pluginItems}
+    />
   ) : null;
 }
 
@@ -1007,7 +1038,148 @@ function useAgentOptionControls(
   );
 }
 
-// oxlint-disable-next-line complexity
+function resolveActiveStagedSwitch(
+  supportsProviderSwitching: boolean,
+  rawStagedSwitch: StagedProviderSwitch | null,
+  liveProvider: string | undefined,
+): StagedProviderSwitch | null {
+  if (!supportsProviderSwitching || !rawStagedSwitch || !liveProvider) {
+    return null;
+  }
+  return rawStagedSwitch.provider !== liveProvider ? rawStagedSwitch : null;
+}
+
+function resolveDraftTargetModelId(
+  modelId: string,
+  preferredModel: string | undefined,
+  nextModels: AgentModelDefinition[] | null,
+): string | null {
+  if (modelId) return modelId;
+  if (preferredModel) return preferredModel;
+  const defaultModel = nextModels?.find((m) => m.isDefault);
+  return defaultModel?.id ?? nextModels?.[0]?.id ?? null;
+}
+
+function resolveDraftThinkingOptionId(
+  targetModelId: string | null,
+  targetModel: AgentModelDefinition | undefined,
+  thinkingByModel: Record<string, string> | undefined,
+): string | null {
+  const preferred = targetModelId ? thinkingByModel?.[targetModelId] : undefined;
+  if (preferred) return preferred;
+  return targetModel?.defaultThinkingOptionId ?? targetModel?.thinkingOptions?.[0]?.id ?? null;
+}
+
+function resolveDraftModeId(
+  preferredMode: string | undefined,
+  nextEntry: ReturnType<typeof resolveProviderSnapshotEntry>,
+): string | null {
+  if (preferredMode) return preferredMode;
+  return nextEntry?.defaultModeId ?? nextEntry?.modes?.[0]?.id ?? null;
+}
+
+function buildStagedProviderSwitchDraft(input: {
+  nextProvider: string;
+  modelId: string;
+  snapshotEntries: ReturnType<typeof useProvidersSnapshot>["entries"];
+  providerPreferences: ReturnType<typeof useFormPreferences>["preferences"]["providerPreferences"];
+}): StagedProviderSwitch {
+  const { nextProvider, modelId, snapshotEntries, providerPreferences } = input;
+  const nextEntry = resolveProviderSnapshotEntry(snapshotEntries, nextProvider);
+  const nextModels = filterSelectableModels(nextEntry?.models ?? null);
+  const preferred = providerPreferences?.[nextProvider];
+  const targetModelId = resolveDraftTargetModelId(modelId, preferred?.model, nextModels);
+  const targetModel = nextModels?.find((m) => m.id === targetModelId);
+  return {
+    provider: nextProvider,
+    model: targetModelId,
+    thinkingOptionId: resolveDraftThinkingOptionId(
+      targetModelId,
+      targetModel,
+      preferred?.thinkingByModel,
+    ),
+    modeId: resolveDraftModeId(preferred?.mode, nextEntry),
+    providerOptions: preferred?.options ? { ...preferred.options } : {},
+  };
+}
+
+function resolveAgentModelSelectionWithStagedSwitch(input: {
+  models: AgentModelDefinition[] | null;
+  agent: AgentControlsSlice;
+  activeStagedSwitch: StagedProviderSwitch | null;
+}) {
+  const { models, agent, activeStagedSwitch } = input;
+  return resolveAgentModelSelection({
+    models,
+    runtimeModelId: activeStagedSwitch ? null : agent?.runtimeModelId,
+    configuredModelId: activeStagedSwitch ? activeStagedSwitch.model : agent?.model,
+    runtimeThinkingOptionId: activeStagedSwitch ? null : agent?.runtimeThinkingOptionId,
+    explicitThinkingOptionId: activeStagedSwitch
+      ? activeStagedSwitch.thinkingOptionId
+      : agent?.thinkingOptionId,
+  });
+}
+
+function buildStagedDraftOptionsParams(input: {
+  serverId: string;
+  agentCwd: string | null | undefined;
+  activeStagedSwitch: StagedProviderSwitch | null;
+  getProvider: () => AgentProvider | null;
+  modelId: string | null;
+  thinkingOptionId: string | null;
+}) {
+  const { serverId, agentCwd, activeStagedSwitch, getProvider, modelId, thinkingOptionId } = input;
+  return {
+    serverId: activeStagedSwitch ? serverId : null,
+    provider: activeStagedSwitch ? activeStagedSwitch.provider : null,
+    getProvider,
+    cwd: agentCwd,
+    modeId: activeStagedSwitch?.modeId ?? null,
+    modelId,
+    thinkingOptionId,
+    initialOptions: activeStagedSwitch?.providerOptions,
+  };
+}
+
+function resolveAgentOptionControlsForComposer(input: {
+  activeStagedSwitch: StagedProviderSwitch | null;
+  stagedControls: ComposerOptionControls | null | undefined;
+  liveOptionControls: ComposerOptionControls;
+  onSetOption: (key: string, value: unknown) => void;
+}): ComposerOptionControls {
+  const { activeStagedSwitch, stagedControls, liveOptionControls, onSetOption } = input;
+  if (!activeStagedSwitch) {
+    return liveOptionControls;
+  }
+  if (stagedControls) {
+    return { ...stagedControls, onSetOption };
+  }
+  return { controls: [], options: activeStagedSwitch.providerOptions, onSetOption };
+}
+
+function resolveControlledAgentControlsProps(input: {
+  effectiveProvider: string | undefined;
+  liveProvider: string;
+  selectedModelId: string | null;
+  selectedThinkingId: string | null;
+  thinkingOptions: AgentControlOption[];
+  supportsProviderSwitching: boolean;
+  handleSelectProviderAndModel: (provider: string, modelId: string) => void;
+  snapshotIsLoading: boolean;
+  selectedProviderIsLoading: boolean;
+}) {
+  return {
+    provider: input.effectiveProvider ?? input.liveProvider,
+    selectedModelId: input.selectedModelId ?? undefined,
+    selectedThinkingOptionId: input.selectedThinkingId ?? undefined,
+    thinkingOptions: input.thinkingOptions.length > 0 ? input.thinkingOptions : undefined,
+    onSelectProviderAndModel: input.supportsProviderSwitching
+      ? input.handleSelectProviderAndModel
+      : undefined,
+    isModelLoading: input.snapshotIsLoading || input.selectedProviderIsLoading,
+  };
+}
+
 export const AgentControls = memo(function AgentControls({
   showToolbar,
   agentId,
@@ -1015,30 +1187,22 @@ export const AgentControls = memo(function AgentControls({
   onDropdownClose,
   isCompactLayout,
 }: AgentControlsProps) {
-  const { t } = useTranslation();
-  const { updatePreferences } = useFormPreferences();
+  const { preferences, updatePreferences } = useFormPreferences();
   const agent = useSessionStore(
     useShallow((state) => selectAgentControlsSlice(state, serverId, agentId)),
   );
   const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
-  // COMPAT(agentProviderSwitch): added in v0.18.0-beta.1, remove gate after 2027-05-24.
-  const supportsProviderSwitch = useSessionStore(
-    (state) => state.sessions[serverId]?.serverInfo?.features?.agentProviderSwitch === true,
+  const supportsProviderSwitching = useSessionStore(
+    (state) => state.sessions[serverId]?.serverInfo?.features?.providerSwitching === true,
   );
-  // COMPAT(agentProviderSwitchAntigravity): added in v0.18.0-beta.1, remove gate after 2027-05-24.
-  const supportsAntigravitySwitch = useSessionStore(
-    (state) =>
-      state.sessions[serverId]?.serverInfo?.features?.agentProviderSwitchAntigravity === true,
+  const rawStagedSwitch = useStagedProviderSwitch(serverId, agentId);
+  const activeStagedSwitch = resolveActiveStagedSwitch(
+    supportsProviderSwitching,
+    rawStagedSwitch,
+    agent?.provider,
   );
-  const canSwitchProvider =
-    supportsProviderSwitch &&
-    (agent?.provider === "claude" ||
-      agent?.provider === "codex" ||
-      (agent?.provider === "antigravity" && supportsAntigravitySwitch));
   const toast = useToast();
-  const modeControl = useLiveAgentModeControl(serverId, agentId);
-  const commandCenterModes = toCommandCenterModes(modeControl);
-  const modeProviderDefinitions = getModeProviderDefinitions(modeControl);
+  const liveModeControl = useLiveAgentModeControl(serverId, agentId);
 
   const {
     entries: snapshotEntries,
@@ -1048,34 +1212,34 @@ export const AgentControls = memo(function AgentControls({
     refetchIfStale: refetchSnapshotIfStale,
   } = useProvidersSnapshot(serverId, { cwd: agent?.cwd });
 
+  const stagedProvider = activeStagedSwitch ? activeStagedSwitch.provider : null;
+  const effectiveProvider = stagedProvider ?? agent?.provider;
+  const stagedProviderRef = useRef<AgentProvider | null>(stagedProvider);
+  stagedProviderRef.current = stagedProvider;
+
   const snapshotSelectedEntry = useMemo(
-    () => resolveProviderSnapshotEntry(snapshotEntries, agent?.provider),
-    [snapshotEntries, agent?.provider],
+    () => resolveProviderSnapshotEntry(snapshotEntries, effectiveProvider),
+    [snapshotEntries, effectiveProvider],
   );
 
   const models = filterSelectableModels(snapshotSelectedEntry?.models ?? null);
   const selectedProviderIsLoading = snapshotSelectedEntry?.status === "loading";
 
   const agentProviderDefinitions = useMemo(
-    () => buildAgentProviderDefinitions(agent?.provider, snapshotEntries),
-    [agent?.provider, snapshotEntries],
+    () => buildAgentProviderDefinitions(effectiveProvider, snapshotEntries),
+    [effectiveProvider, snapshotEntries],
   );
 
   const agentProviderModels = useMemo(
-    () => buildAgentProviderModels(agent?.provider, models),
-    [agent?.provider, models],
+    () => buildAgentProviderModels(effectiveProvider, models),
+    [effectiveProvider, models],
   );
   const agentModelSelectorProviders = useMemo(() => {
-    if (canSwitchProvider && snapshotEntries?.length) {
-      return buildSelectableProviderSelectorProviders(
-        snapshotEntries.filter(
-          ({ provider }) =>
-            provider === "claude" ||
-            provider === "codex" ||
-            (provider === "antigravity" && supportsAntigravitySwitch),
-        ),
-        { selectedProvider: agent?.provider ?? null },
-      );
+    if (supportsProviderSwitching && snapshotEntries && snapshotEntries.length > 0) {
+      const selectable = buildSelectableProviderSelectorProviders(snapshotEntries, {
+        selectedProvider: effectiveProvider ?? null,
+      });
+      if (selectable.length > 0) return selectable;
     }
     if (snapshotSelectedEntry) {
       return [buildSelectorProvider(snapshotSelectedEntry)];
@@ -1085,21 +1249,18 @@ export const AgentControls = memo(function AgentControls({
       modelsByProvider: agentProviderModels,
     });
   }, [
-    agent?.provider,
     agentProviderDefinitions,
     agentProviderModels,
-    canSwitchProvider,
+    effectiveProvider,
     snapshotEntries,
     snapshotSelectedEntry,
-    supportsAntigravitySwitch,
+    supportsProviderSwitching,
   ]);
 
-  const modelSelection = resolveAgentModelSelection({
+  const modelSelection = resolveAgentModelSelectionWithStagedSwitch({
     models,
-    runtimeModelId: agent?.runtimeModelId,
-    configuredModelId: agent?.model,
-    runtimeThinkingOptionId: agent?.runtimeThinkingOptionId,
-    explicitThinkingOptionId: agent?.thinkingOptionId,
+    agent,
+    activeStagedSwitch,
   });
 
   const modelOptions = useMemo<AgentControlOption[]>(() => {
@@ -1116,67 +1277,232 @@ export const AgentControls = memo(function AgentControls({
   const agentProvider = agent?.provider;
   const activeModelId = modelSelection.activeModelId;
 
-  const handleSelectModel = useCallback(
-    async (modelId: string) => {
+  const stagedModeOptions = useMemo<AgentMode[]>(() => {
+    if (!activeStagedSwitch || !snapshotSelectedEntry?.modes) return [];
+    return snapshotSelectedEntry.modes.map((mode) => ({
+      id: mode.id,
+      label: mode.label,
+      description: mode.description ?? "",
+    }));
+  }, [activeStagedSwitch, snapshotSelectedEntry?.modes]);
+
+  const handleSelectStagedMode = useCallback(
+    (modeId: string) => {
+      useStagedProviderSwitchStore.getState().patch(serverId, agentId, (current) => ({
+        ...current,
+        modeId,
+      }));
+    },
+    [agentId, serverId],
+  );
+
+  const modeControl = useMemo<AgentModeControlValue | null>(() => {
+    if (!activeStagedSwitch) return liveModeControl;
+    if (stagedModeOptions.length === 0) return null;
+    return {
+      provider: activeStagedSwitch.provider,
+      providerDefinitions: agentProviderDefinitions,
+      modeOptions: stagedModeOptions,
+      selectedModeId:
+        activeStagedSwitch.modeId ??
+        snapshotSelectedEntry?.defaultModeId ??
+        stagedModeOptions[0]?.id ??
+        null,
+      onSelectMode: handleSelectStagedMode,
+      disabled: !client,
+    };
+  }, [
+    activeStagedSwitch,
+    agentProviderDefinitions,
+    client,
+    handleSelectStagedMode,
+    liveModeControl,
+    snapshotSelectedEntry?.defaultModeId,
+    stagedModeOptions,
+  ]);
+  const commandCenterModes = toCommandCenterModes(modeControl);
+  const modeProviderDefinitions = getModeProviderDefinitions(modeControl);
+
+  const getStagedProvider = useCallback(() => stagedProviderRef.current, []);
+  const stagedDraftOptions = useDraftProviderOptions(
+    buildStagedDraftOptionsParams({
+      serverId,
+      agentCwd: agent?.cwd,
+      activeStagedSwitch,
+      getProvider: getStagedProvider,
+      modelId: modelSelection.activeModelId,
+      thinkingOptionId: modelSelection.selectedThinkingId,
+    }),
+  );
+
+  const applyLiveModel = useCallback(
+    (modelId: string) => {
       if (!client || !agentProvider) {
         return;
       }
-      try {
-        await client.setAgentModel(agentId, modelId);
-        await updatePreferences((current) =>
+      const persistModel = () =>
+        updatePreferences((current) =>
           mergeProviderPreferences({
             preferences: current,
             provider: agentProvider,
             updates: { model: modelId },
           }),
         );
-      } catch (error) {
-        console.warn("[AgentControls] setAgentModel or persist preference failed", error);
-        toast.error(toErrorMessage(error));
-      }
-    },
-    [agentId, agentProvider, client, toast, updatePreferences],
-  );
-  const handleSelectProviderModel = useCallback(
-    async (provider: AgentProvider, modelId: string) => {
-      if (provider === agentProvider) return handleSelectModel(modelId);
-      if (!canSwitchProvider || !client) return;
-      const label = snapshotEntries?.find((entry) => entry.provider === provider)?.label;
-      try {
-        const confirmed = await confirmDialog({
-          title: t("agentControls.providerSwitch.title", { provider: label ?? provider }),
-          message: t("agentControls.providerSwitch.message"),
-          confirmLabel: t("agentControls.providerSwitch.confirm"),
-          cancelLabel: t("agentControls.providerSwitch.cancel"),
+      void setLiveAgentModel({
+        serverId,
+        agentId,
+        modelId,
+        expectedProvider: agentProvider,
+      })
+        .then((applied) => (applied ? persistModel() : undefined))
+        .catch((error) => {
+          console.warn("[AgentControls] setAgentModel or persist preference failed", error);
+          toast.error(toErrorMessage(error));
         });
-        if (!confirmed) return;
-        await client.setAgentModel(agentId, modelId, provider);
-      } catch (error) {
-        toast.error(toErrorMessage(error));
+    },
+    [agentId, agentProvider, client, serverId, toast, updatePreferences],
+  );
+
+  const handleSelectModel = useCallback(
+    (modelId: string) => {
+      if (activeStagedSwitch) {
+        const nextModel = models?.find((candidate) => candidate.id === modelId);
+        const preferredThinking =
+          preferences.providerPreferences?.[activeStagedSwitch.provider]?.thinkingByModel?.[
+            modelId
+          ];
+        const nextThinking =
+          preferredThinking ??
+          nextModel?.defaultThinkingOptionId ??
+          nextModel?.thinkingOptions?.[0]?.id ??
+          null;
+        useStagedProviderSwitchStore.getState().patch(serverId, agentId, (current) => ({
+          ...current,
+          model: modelId,
+          thinkingOptionId: nextThinking,
+        }));
+        return;
       }
+      applyLiveModel(modelId);
     },
     [
+      activeStagedSwitch,
       agentId,
-      agentProvider,
-      canSwitchProvider,
-      client,
-      handleSelectModel,
-      snapshotEntries,
-      t,
-      toast,
+      applyLiveModel,
+      models,
+      preferences.providerPreferences,
+      serverId,
     ],
   );
 
-  // A running agent is one provider's process, so only that provider's profiles
-  // can apply to it.
-  const profileProviders = useMemo(() => (agentProvider ? [agentProvider] : []), [agentProvider]);
+  const handleSelectProviderAndModel = useCallback(
+    (nextProvider: string, modelId: string) => {
+      if (!agentProvider) return;
+      if (nextProvider === agentProvider && !isStagedProviderSwitchInFlight(serverId, agentId)) {
+        clearStagedProviderSwitch(serverId, agentId);
+        const liveModelId = agent?.runtimeModelId ?? agent?.model ?? null;
+        if (modelId && modelId !== liveModelId) {
+          applyLiveModel(modelId);
+        }
+        return;
+      }
+      if (!supportsProviderSwitching) return;
+      useStagedProviderSwitchStore.getState().stage(
+        serverId,
+        agentId,
+        buildStagedProviderSwitchDraft({
+          nextProvider,
+          modelId,
+          snapshotEntries,
+          providerPreferences: preferences.providerPreferences,
+        }),
+      );
+    },
+    [
+      agent?.model,
+      agent?.runtimeModelId,
+      agentId,
+      agentProvider,
+      applyLiveModel,
+      preferences.providerPreferences,
+      serverId,
+      snapshotEntries,
+      supportsProviderSwitching,
+    ],
+  );
+
+  const handleSelectCommandCenterModel = useCallback(
+    (provider: AgentProvider, modelId: string) => {
+      if (supportsProviderSwitching) {
+        handleSelectProviderAndModel(provider, modelId);
+        return;
+      }
+      handleSelectModel(modelId);
+    },
+    [handleSelectModel, handleSelectProviderAndModel, supportsProviderSwitching],
+  );
+
+  const handleStageAgentProfileSwitch = useCallback(
+    (resolved: MaterializedAgentProfile) => {
+      if (!supportsProviderSwitching) return;
+      const nextEntry = resolveProviderSnapshotEntry(snapshotEntries, resolved.provider);
+      const modeIds = resolveSnapshotModeIds(nextEntry);
+      const validModeId =
+        resolved.modeId && (!modeIds || modeIds.includes(resolved.modeId))
+          ? resolved.modeId
+          : (nextEntry?.defaultModeId ?? nextEntry?.modes?.[0]?.id ?? null);
+      useStagedProviderSwitchStore.getState().stage(serverId, agentId, {
+        provider: resolved.provider,
+        model: resolved.modelId ?? null,
+        modeId: validModeId,
+        thinkingOptionId: resolved.thinkingOptionId ?? null,
+        providerOptions: resolved.options ? { ...resolved.options } : {},
+      });
+      stagedDraftOptions.applyProfile({
+        provider: resolved.provider,
+        options: resolved.options ?? {},
+      });
+    },
+    [agentId, serverId, snapshotEntries, stagedDraftOptions, supportsProviderSwitching],
+  );
+
+  const handleClearStagedSwitchOnProfile = useCallback(() => {
+    clearStagedProviderSwitch(serverId, agentId);
+  }, [agentId, serverId]);
+
+  const profileProviders = useMemo(() => {
+    if (supportsProviderSwitching) {
+      return agentModelSelectorProviders.map((entry) => entry.id);
+    }
+    return agentProvider ? [agentProvider] : [];
+  }, [agentModelSelectorProviders, agentProvider, supportsProviderSwitching]);
+  const liveSnapshotEntry = useMemo(
+    () => resolveProviderSnapshotEntry(snapshotEntries, agentProvider),
+    [snapshotEntries, agentProvider],
+  );
   const profileModeIds = useMemo(
-    () => resolveSnapshotModeIds(snapshotSelectedEntry),
-    [snapshotSelectedEntry],
+    () => resolveSnapshotModeIds(liveSnapshotEntry),
+    [liveSnapshotEntry],
   );
   const profileTarget = useMemo<AgentProfileApplyTarget>(
-    () => ({ kind: "agent", agentId, availableModeIds: profileModeIds }),
-    [agentId, profileModeIds],
+    () => ({
+      kind: "agent",
+      agentId,
+      availableModeIds: profileModeIds,
+      currentProvider: agentProvider,
+      isSwitchInFlight: () => isStagedProviderSwitchInFlight(serverId, agentId),
+      onApplySameProvider: handleClearStagedSwitchOnProfile,
+      onStageProviderSwitch: supportsProviderSwitching ? handleStageAgentProfileSwitch : undefined,
+    }),
+    [
+      agentId,
+      agentProvider,
+      handleClearStagedSwitchOnProfile,
+      handleStageAgentProfileSwitch,
+      profileModeIds,
+      serverId,
+      supportsProviderSwitching,
+    ],
   );
   const agentProfiles = useAgentProfilePicker({
     serverId,
@@ -1189,6 +1515,13 @@ export const AgentControls = memo(function AgentControls({
 
   const handleSelectThinkingOption = useCallback(
     (thinkingOptionId: string) => {
+      if (activeStagedSwitch) {
+        useStagedProviderSwitchStore.getState().patch(serverId, agentId, (current) => ({
+          ...current,
+          thinkingOptionId,
+        }));
+        return;
+      }
       if (!client || !agentProvider) {
         return;
       }
@@ -1208,19 +1541,40 @@ export const AgentControls = memo(function AgentControls({
           console.warn("[AgentControls] persist thinking preference failed", error);
         });
       }
-      void client
-        .setAgentThinkingOption(agentId, thinkingOptionId)
+      void setLiveAgentThinkingOption({
+        serverId,
+        agentId,
+        thinkingOptionId,
+        expectedProvider: agentProvider,
+      })
         .then((notice) => showProviderNoticeToast(toast, notice))
         .catch((error) => {
           console.warn("[AgentControls] setAgentThinkingOption failed", error);
           toast.error(toErrorMessage(error));
         });
     },
-    [activeModelId, agentId, agentProvider, client, toast, updatePreferences],
+    [
+      activeModelId,
+      activeStagedSwitch,
+      agentId,
+      agentProvider,
+      client,
+      serverId,
+      toast,
+      updatePreferences,
+    ],
   );
 
   const handleSetOption = useCallback(
     (key: string, value: unknown) => {
+      if (activeStagedSwitch) {
+        stagedDraftOptions.setOption(key, value);
+        useStagedProviderSwitchStore.getState().patch(serverId, agentId, (current) => ({
+          ...current,
+          providerOptions: { ...current.providerOptions, [key]: value },
+        }));
+        return;
+      }
       if (!client || !agentProvider) {
         return;
       }
@@ -1237,15 +1591,41 @@ export const AgentControls = memo(function AgentControls({
       ).catch((error) => {
         console.warn("[AgentControls] persist option preference failed", error);
       });
-      void client.setAgentOptions(agentId, { [key]: value }).catch((error) => {
-        console.warn("[AgentControls] setAgentOptions failed", error);
-        toast.error(toErrorMessage(error));
-      });
+      void setLiveAgentOptions({
+        serverId,
+        agentId,
+        patch: { [key]: value },
+        expectedProvider: agentProvider,
+      })
+        .then((notice) => showProviderNoticeToast(toast, notice))
+        .catch((error) => {
+          console.warn("[AgentControls] setAgentOptions failed", error);
+          toast.error(toErrorMessage(error));
+        });
     },
-    [agentId, agentProvider, client, toast, updatePreferences],
+    [
+      activeStagedSwitch,
+      agentId,
+      agentProvider,
+      client,
+      serverId,
+      stagedDraftOptions,
+      toast,
+      updatePreferences,
+    ],
   );
 
-  const agentOptionControls = useAgentOptionControls(agent, handleSetOption);
+  const liveOptionControls = useAgentOptionControls(agent, handleSetOption);
+  const agentOptionControls = useMemo<ComposerOptionControls>(
+    () =>
+      resolveAgentOptionControlsForComposer({
+        activeStagedSwitch,
+        stagedControls: stagedDraftOptions.optionControls,
+        liveOptionControls,
+        onSetOption: handleSetOption,
+      }),
+    [activeStagedSwitch, handleSetOption, liveOptionControls, stagedDraftOptions.optionControls],
+  );
 
   // The agent's composer exists apart from this component; while this is mounted, prompt
   // commands go through the input the user is typing in.
@@ -1269,13 +1649,14 @@ export const AgentControls = memo(function AgentControls({
     () => ({
       serverId,
       ownerKey: agentId,
-      provider: agentProvider,
+      provider: effectiveProvider,
       providerDefinitions: modeProviderDefinitions,
+      profiles: agentProfiles,
       models: {
         providers: agentModelSelectorProviders,
-        selectedProvider: agentProvider,
+        selectedProvider: effectiveProvider,
         selectedModelId: activeModelId,
-        select: handleSelectProviderModel,
+        select: handleSelectCommandCenterModel,
       },
       thinking: {
         options: modelSelection.thinkingOptions,
@@ -1288,12 +1669,13 @@ export const AgentControls = memo(function AgentControls({
     [
       activeModelId,
       agentOptionControls,
+      agentProfiles,
       client,
       agentId,
       agentModelSelectorProviders,
-      agentProvider,
+      effectiveProvider,
       commandCenterModes,
-      handleSelectProviderModel,
+      handleSelectCommandCenterModel,
       handleSelectThinkingOption,
       modeProviderDefinitions,
       modelSelection.selectedThinkingId,
@@ -1311,8 +1693,8 @@ export const AgentControls = memo(function AgentControls({
   );
 
   const handleModelSelectorOpen = useCallback(() => {
-    refetchSnapshotIfStale(agentProvider);
-  }, [agentProvider, refetchSnapshotIfStale]);
+    refetchSnapshotIfStale(supportsProviderSwitching ? undefined : effectiveProvider);
+  }, [effectiveProvider, refetchSnapshotIfStale, supportsProviderSwitching]);
 
   const handleRetryModelProvider = useCallback(
     (provider: AgentProvider) => {
@@ -1325,6 +1707,18 @@ export const AgentControls = memo(function AgentControls({
     return null;
   }
 
+  const resolvedControlProps = resolveControlledAgentControlsProps({
+    effectiveProvider,
+    liveProvider: agent.provider,
+    selectedModelId: modelSelection.activeModelId,
+    selectedThinkingId: modelSelection.selectedThinkingId,
+    thinkingOptions,
+    supportsProviderSwitching,
+    handleSelectProviderAndModel,
+    snapshotIsLoading,
+    selectedProviderIsLoading,
+  });
+
   return (
     <ComposerModelProvider value={composer}>
       {commandCenterRegistration}
@@ -1332,22 +1726,17 @@ export const AgentControls = memo(function AgentControls({
         <>
           {profileEditor.element}
           <ControlledAgentControls
-            provider={agent.provider}
+            {...resolvedControlProps}
             modelSelectorProviders={agentModelSelectorProviders}
             modelOptions={modelOptions}
-            selectedModelId={modelSelection.activeModelId ?? undefined}
             onSelectModel={handleSelectModel}
-            onSelectProviderAndModel={canSwitchProvider ? handleSelectProviderModel : undefined}
             agentProfiles={agentProfiles}
             onApplyAgentProfile={agentProfiles?.applyProfile}
             onEditAgentProfiles={handleEditAgentProfiles}
             onCreateAgentProfile={profileActions.create}
             onEditAgentProfile={profileActions.edit}
-            thinkingOptions={thinkingOptions.length > 0 ? thinkingOptions : undefined}
-            selectedThinkingOptionId={modelSelection.selectedThinkingId ?? undefined}
             onSelectThinkingOption={handleSelectThinkingOption}
             optionControls={agentOptionControls}
-            isModelLoading={snapshotIsLoading || selectedProviderIsLoading}
             onModelSelectorOpen={handleModelSelectorOpen}
             onRetryModelProvider={handleRetryModelProvider}
             isRetryingModelProvider={snapshotIsRefreshing}
@@ -1511,6 +1900,7 @@ export function DraftAgentControls({
       ownerKey: draftId,
       provider: selectedProvider,
       providerDefinitions,
+      profiles: agentProfiles,
       models: {
         providers: modelSelectorProviders,
         selectedProvider,
@@ -1532,6 +1922,7 @@ export function DraftAgentControls({
       draftId,
       selectedProvider,
       providerDefinitions,
+      agentProfiles,
       modelSelectorProviders,
       effectiveModelId,
       onSelectProviderAndModel,
@@ -1610,8 +2001,5 @@ const styles = StyleSheet.create((theme) => ({
     flexShrink: 0,
     backgroundColor: "transparent",
     borderRadius: theme.borderRadius.full,
-  },
-  combinedSheetControls: {
-    gap: theme.spacing[1],
   },
 }));

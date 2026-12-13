@@ -1,4 +1,4 @@
-import type { Agent, SessionState } from "@/stores/session-store";
+import type { Agent } from "@/stores/session-store";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 
 export interface RecentConversation {
@@ -18,19 +18,11 @@ export type RecentAgent = Pick<
 >;
 interface RecentSession {
   agents: ReadonlyMap<string, RecentAgent>;
-  queuedMessages: SessionState["queuedMessages"];
 }
 
-function lastSentAt(agent: RecentAgent, queue: RecentSession["queuedMessages"]): number {
+function lastSentAt(agent: RecentAgent): number {
   const timestamp = agent.lastUserMessageAt?.getTime() ?? 0;
-  let sentAt = Number.isFinite(timestamp) ? timestamp : 0;
-  // A queued message is already a user action, even before the provider receives it.
-  for (const message of queue.get(agent.id) ?? []) {
-    if (message.queuedAt && Number.isFinite(message.queuedAt)) {
-      sentAt = Math.max(sentAt, message.queuedAt);
-    }
-  }
-  return sentAt;
+  return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
 /** Keep streaming updates out of the selector's scan and out of the rendered list. */
@@ -39,7 +31,6 @@ export function createRecentConversationsSelector() {
   let previousSources: {
     serverId: string;
     agents: RecentSession["agents"];
-    queue: RecentSession["queuedMessages"];
   }[] = [];
   let previous: RecentConversation[] = [];
   return (
@@ -47,18 +38,14 @@ export function createRecentConversationsSelector() {
     workspaces: ReadonlyMap<string, SidebarWorkspaceEntry>,
   ): RecentConversation[] => {
     const sources = Object.entries(sessions).flatMap(([serverId, session]) =>
-      session ? [{ serverId, agents: session.agents, queue: session.queuedMessages }] : [],
+      session ? [{ serverId, agents: session.agents }] : [],
     );
     if (
       previousWorkspaces === workspaces &&
       sources.length === previousSources.length &&
       sources.every((source, index) => {
         const last = previousSources[index];
-        return (
-          source.serverId === last.serverId &&
-          source.agents === last.agents &&
-          source.queue === last.queue
-        );
+        return source.serverId === last.serverId && source.agents === last.agents;
       })
     )
       return previous;
@@ -66,12 +53,12 @@ export function createRecentConversationsSelector() {
     previousWorkspaces = workspaces;
 
     const rows: RecentConversation[] = [];
-    for (const { serverId, agents, queue } of sources) {
+    for (const { serverId, agents } of sources) {
       for (const agent of agents.values()) {
         if (!agent.workspaceId || agent.archivedAt || agent.background) continue;
         const workspace = workspaces.get(`${serverId}:${agent.workspaceId}`);
         if (!workspace || workspace.archivingAt) continue;
-        const sentAt = lastSentAt(agent, queue);
+        const sentAt = lastSentAt(agent);
         if (sentAt <= 0) continue;
         rows.push({
           key: `${serverId}:${agent.id}`,

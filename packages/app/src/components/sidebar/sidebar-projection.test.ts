@@ -5,7 +5,13 @@ import type {
   SidebarWorkspaceEntry,
   SidebarWorkspacePlacement,
 } from "@/hooks/use-sidebar-workspaces-list";
-import { buildSidebarProjection } from "./sidebar-projection";
+import {
+  buildSidebarProjection,
+  buildSidebarShortcutModel,
+  buildSidebarStructuralProjection,
+  buildSidebarWorkspaceGroups,
+} from "./sidebar-projection";
+import type { SidebarSort } from "./sidebar-sort";
 import { createRecentConversationsSelector, type RecentAgent } from "./sidebar-recents";
 
 function recentAgent(id: string, sentAt: number | null, workspaceId = "one"): RecentAgent {
@@ -25,18 +31,14 @@ describe("recent conversations", () => {
       ["new", { ...recentAgent("new", 20), updatedAt: new Date(20) }],
     ]);
     const workspace = makeWorkspace("one").entry;
-    const result = select(
-      { srv: { agents, queuedMessages: new Map() } },
-      new Map([[workspace.workspaceKey, workspace]]),
-    );
+    const result = select({ srv: { agents } }, new Map([[workspace.workspaceKey, workspace]]));
     expect(result.map((row) => row.agentId)).toEqual(["new", "old"]);
     expect(result[0]).toMatchObject({ serverId: "srv", workspaceId: "one", agentId: "new" });
   });
 
-  it("includes queued sends immediately and excludes hidden, archived and unmessaged chats", () => {
+  it("excludes hidden, archived and unmessaged chats", () => {
     const select = createRecentConversationsSelector();
     const agents = new Map([
-      ["queued", recentAgent("queued", null)],
       ["sent", recentAgent("sent", 20)],
       ["empty", recentAgent("empty", null)],
       ["invalid", recentAgent("invalid", NaN)],
@@ -44,16 +46,12 @@ describe("recent conversations", () => {
       ["hidden", { ...recentAgent("hidden", 999), background: true }],
       ["filtered", recentAgent("filtered", 999, "other")],
     ]);
-    const queuedMessages = new Map([
-      ["queued", [{ id: "q", text: "hi", attachments: [], queuedAt: 30 }]],
-    ]);
     const workspace = makeWorkspace("one").entry;
     expect(
-      select(
-        { srv: { agents, queuedMessages } },
-        new Map([[workspace.workspaceKey, workspace]]),
-      ).map((row) => row.agentId),
-    ).toEqual(["queued", "sent"]);
+      select({ srv: { agents } }, new Map([[workspace.workspaceKey, workspace]])).map(
+        (row) => row.agentId,
+      ),
+    ).toEqual(["sent"]);
   });
 
   it("keeps identical agent IDs on different hosts separate and applies workspace filters", () => {
@@ -62,7 +60,6 @@ describe("recent conversations", () => {
     const b = { ...a, serverId: "other", workspaceKey: "other:one" };
     const session = {
       agents: new Map([["same", recentAgent("same", 10)]]),
-      queuedMessages: new Map(),
     };
     const sessions = { srv: session, other: session };
     expect(
@@ -84,15 +81,11 @@ describe("recent conversations", () => {
     const workspace = makeWorkspace("one").entry;
     const workspaces = new Map([[workspace.workspaceKey, workspace]]);
     const agents = new Map([["a", recentAgent("a", 10)]]);
-    const queuedMessages = new Map();
-    const result = select({ srv: { agents, queuedMessages } }, workspaces);
-    expect(select({ srv: { agents, queuedMessages } }, workspaces)).toBe(result);
-    expect(select({ srv: { agents: new Map(agents), queuedMessages } }, workspaces)).toBe(result);
+    const result = select({ srv: { agents } }, workspaces);
+    expect(select({ srv: { agents } }, workspaces)).toBe(result);
+    expect(select({ srv: { agents: new Map(agents) } }, workspaces)).toBe(result);
     expect(
-      select(
-        { srv: { agents: new Map([["a", recentAgent("a", 20)]]), queuedMessages } },
-        workspaces,
-      )[0].sentAt,
+      select({ srv: { agents: new Map([["a", recentAgent("a", 20)]]) } }, workspaces)[0].sentAt,
     ).toBe(20);
   });
 
@@ -105,10 +98,7 @@ describe("recent conversations", () => {
         recentAgent(String(index), index + 1),
       ]),
     );
-    const rows = select(
-      { srv: { agents, queuedMessages: new Map() } },
-      new Map([[workspace.workspaceKey, workspace]]),
-    );
+    const rows = select({ srv: { agents } }, new Map([[workspace.workspaceKey, workspace]]));
     expect(rows).toHaveLength(20);
     expect(rows[0].agentId).toBe("29");
     expect(rows[19].agentId).toBe("10");
@@ -139,6 +129,10 @@ function makeWorkspace(
     currentBranch: null,
     statusBucket,
     statusEnteredAt: null,
+    waitingOn: 0,
+    heartbeatCount: 0,
+    createdAt: null,
+    lastUserMessageAt: null,
     archivingAt: null,
     diffStat: null,
     prHint: null,
@@ -173,8 +167,10 @@ function makeProject(
 }
 
 function projectionInput(options?: {
-  groupMode?: "project" | "status" | "label" | "status_label";
+  groupMode?: "project" | "status" | "none" | "label" | "status_label";
+  workspaceSort?: SidebarSort;
   pinnedCollapsed?: boolean;
+  workspacesCollapsed?: boolean;
 }) {
   const pinned = makeWorkspace("pinned", "running");
   const unpinned = makeWorkspace("unpinned", "needs_input");
@@ -191,7 +187,10 @@ function projectionInput(options?: {
     ]),
     projectNamesByViewKey: new Map([["project", "Project"]]),
     groupMode: options?.groupMode ?? ("project" as const),
+    workspaceSort: options?.workspaceSort ?? ("created" as const),
+    workspaceSortSupported: true,
     pinnedCollapsed: options?.pinnedCollapsed ?? false,
+    workspacesCollapsed: options?.workspacesCollapsed ?? false,
     collapsedProjectKeys: new Set<string>(),
     collapsedWorkspaceGroupKeys: new Set<string>(),
     t: i18n.t,
@@ -202,7 +201,7 @@ function projectionInput(options?: {
  * Two projects, one workspace each, both labelled — so every grouping mode puts rows from more
  * than one project on screen, and a mode that asked for fewer icons than it renders would show it.
  */
-function twoProjectInput(groupMode: "project" | "status") {
+function twoProjectInput(groupMode: "project" | "status" | "none") {
   const first = makeWorkspace("first", "running", ["Urgent"], "project");
   const second = makeWorkspace("second", "needs_input", ["Backend"], "other-project");
   return {
@@ -220,10 +219,14 @@ function twoProjectInput(groupMode: "project" | "status") {
   };
 }
 
+function rowIds(rows: readonly { workspaceId: string }[] | undefined): string[] {
+  return (rows ?? []).map((entry) => entry.workspaceId);
+}
+
 describe("buildSidebarProjection", () => {
   // The rule that outlived the bug it was written for: a project icon is fetched per project, so
   // whatever a mode groups by, the rows it produces can only reference projects already covered.
-  for (const groupMode of ["project", "status"] as const) {
+  for (const groupMode of ["project", "status", "none"] as const) {
     it(`covers every row ${groupMode} grouping renders with a project icon target`, () => {
       const projection = buildSidebarProjection(twoProjectInput(groupMode));
       const covered = new Set(projection.projectIconTargets.map((target) => target.projectViewKey));
@@ -265,9 +268,7 @@ describe("buildSidebarProjection", () => {
     const projection = buildSidebarProjection(projectionInput({ groupMode: "status" }));
 
     expect(projection.workspaceGroups.map((group) => group.key)).toEqual(["needs_input"]);
-    expect(projection.workspaceGroups[0]?.rows.map((entry) => entry.workspaceId)).toEqual([
-      "unpinned",
-    ]);
+    expect(rowIds(projection.workspaceGroups[0]?.rows)).toEqual(["unpinned"]);
     expect(projection.shortcutModel.shortcutTargets).toEqual([
       { serverId: "srv", workspaceId: "pinned" },
       { serverId: "srv", workspaceId: "unpinned" },
@@ -282,6 +283,169 @@ describe("buildSidebarProjection", () => {
     expect(projection.shortcutModel.shortcutTargets).toEqual([
       { serverId: "srv", workspaceId: "unpinned" },
     ]);
+  });
+  // The open workspace's row stays under a folded header, but like every row a fold hides, it
+  // takes no number: Cmd+1 to 9 walk the rows of open containers only.
+  for (const groupMode of ["project", "status", "none"] as const) {
+    it(`does not number any row under a folded Workspaces section in ${groupMode} grouping`, () => {
+      const projection = buildSidebarProjection(
+        projectionInput({ groupMode, workspacesCollapsed: true }),
+      );
+
+      expect(projection.shortcutModel.shortcutTargets).toEqual([
+        { serverId: "srv", workspaceId: "pinned" },
+      ]);
+    });
+  }
+
+  describe("ungrouped", () => {
+    function ungroupedInput(workspaceSort: SidebarSort) {
+      const pinned = makeWorkspace("pinned", "running");
+      const old = makeWorkspace("old", "done");
+      const recent = makeWorkspace("recent", "done");
+      old.entry.name = "alpha";
+      recent.entry.name = "zulu";
+      old.entry.createdAt = new Date("2026-01-01T00:00:00Z");
+      old.entry.statusEnteredAt = new Date("2026-03-02T00:00:00Z");
+      recent.entry.createdAt = new Date("2026-02-01T00:00:00Z");
+      recent.entry.statusEnteredAt = new Date("2026-03-01T00:00:00Z");
+      return {
+        ...projectionInput({ groupMode: "none", workspaceSort }),
+        projects: [makeProject([pinned.placement, old.placement, recent.placement])],
+        pinnedKeys: {
+          pinnedWorkspaceKeys: [pinned.placement.workspaceKey],
+          pinnedAtByKey: { [pinned.placement.workspaceKey]: "2026-07-12T12:00:00.000Z" },
+        },
+        workspaceEntriesByKey: new Map(
+          [pinned, old, recent].map(({ entry }) => [entry.workspaceKey, entry]),
+        ),
+      };
+    }
+
+    it("is one headerless list of the unpinned workspaces, with pinned chats above it", () => {
+      const projection = buildSidebarProjection(ungroupedInput("created"));
+
+      expect(projection.workspaceGroups).toHaveLength(1);
+      expect(projection.workspaceGroups[0]?.leading).toBeNull();
+      expect(rowIds(projection.workspaceGroups[0]?.rows)).toEqual(["recent", "old"]);
+      expect(rowIds(projection.pinnedGroups.pinnedChats)).toEqual(["pinned"]);
+      expect(projection.shortcutModel.shortcutTargets).toEqual([
+        { serverId: "srv", workspaceId: "pinned" },
+        { serverId: "srv", workspaceId: "recent" },
+        { serverId: "srv", workspaceId: "old" },
+      ]);
+    });
+
+    it("orders the list by the stored sort", () => {
+      const byStatusChange = buildSidebarProjection(ungroupedInput("statusChange"));
+
+      expect(rowIds(byStatusChange.workspaceGroups[0]?.rows)).toEqual(["old", "recent"]);
+    });
+
+    it("orders the flat list by status without group headers when sort is status", () => {
+      const pinned = makeWorkspace("pinned", "running");
+      const doneRecent = makeWorkspace("done-recent", "done");
+      doneRecent.entry.statusEnteredAt = new Date("2026-03-05T00:00:00Z");
+      const ready = makeWorkspace("ready", "attention");
+      ready.entry.statusEnteredAt = new Date("2026-03-01T00:00:00Z");
+      const running = makeWorkspace("running", "running");
+      running.entry.statusEnteredAt = new Date("2026-03-02T00:00:00Z");
+
+      const entries = new Map<string, SidebarWorkspaceEntry>();
+      for (const { entry } of [pinned, doneRecent, ready, running]) {
+        entries.set(entry.workspaceKey, entry);
+      }
+      const projection = buildSidebarProjection({
+        ...projectionInput({ groupMode: "none", workspaceSort: "status" }),
+        projects: [
+          makeProject([pinned.placement, doneRecent.placement, ready.placement, running.placement]),
+        ],
+        pinnedKeys: {
+          pinnedWorkspaceKeys: [pinned.placement.workspaceKey],
+          pinnedAtByKey: { [pinned.placement.workspaceKey]: "2026-07-12T12:00:00.000Z" },
+        },
+        workspaceEntriesByKey: entries,
+      });
+
+      expect(projection.workspaceGroups).toHaveLength(1);
+      expect(projection.workspaceGroups[0]?.leading).toBeNull();
+      expect(rowIds(projection.workspaceGroups[0]?.rows)).toEqual([
+        "ready",
+        "running",
+        "done-recent",
+      ]);
+      expect(rowIds(projection.pinnedGroups.pinnedChats)).toEqual(["pinned"]);
+      expect(projection.shortcutModel.shortcutTargets).toEqual([
+        { serverId: "srv", workspaceId: "pinned" },
+        { serverId: "srv", workspaceId: "ready" },
+        { serverId: "srv", workspaceId: "running" },
+        { serverId: "srv", workspaceId: "done-recent" },
+      ]);
+    });
+
+    it("orders by name when a host cannot supply the sort times", () => {
+      const projection = buildSidebarProjection({
+        ...ungroupedInput("created"),
+        workspaceSortSupported: false,
+      });
+
+      expect(rowIds(projection.workspaceGroups[0]?.rows)).toEqual(["old", "recent"]);
+    });
+
+    it("reads a stored sort this grouping does not offer as Created", () => {
+      const projection = buildSidebarProjection(ungroupedInput("manual"));
+
+      expect(rowIds(projection.workspaceGroups[0]?.rows)).toEqual(["recent", "old"]);
+    });
+  });
+
+  describe("structural vs entry-dependent projection split", () => {
+    it("computes structural pinnedGroups and projectIconTargets independently from workspace entries", () => {
+      const input = projectionInput({ groupMode: "project" });
+      const structural = buildSidebarStructuralProjection({
+        projects: input.projects,
+        pinnedKeys: input.pinnedKeys,
+        pinnedWorkspaceOrder: input.pinnedWorkspaceOrder,
+      });
+
+      const groupsFirst = buildSidebarWorkspaceGroups({
+        groupMode: "project",
+        pinnedKeys: input.pinnedKeys,
+        workspaceEntriesByKey: input.workspaceEntriesByKey,
+        projectNamesByViewKey: input.projectNamesByViewKey,
+        workspaceSort: input.workspaceSort,
+        workspaceSortSupported: input.workspaceSortSupported,
+        t: input.t,
+      });
+      const groupsSecond = buildSidebarWorkspaceGroups({
+        groupMode: "project",
+        pinnedKeys: input.pinnedKeys,
+        workspaceEntriesByKey: new Map(),
+        projectNamesByViewKey: input.projectNamesByViewKey,
+        workspaceSort: input.workspaceSort,
+        workspaceSortSupported: input.workspaceSortSupported,
+        t: input.t,
+      });
+
+      expect(groupsFirst).toBe(groupsSecond);
+      expect(groupsFirst).toEqual([]);
+
+      const shortcuts = buildSidebarShortcutModel({
+        groupMode: "project",
+        pinnedGroups: structural.pinnedGroups,
+        workspaceGroups: groupsFirst,
+        pinnedCollapsed: input.pinnedCollapsed,
+        workspacesCollapsed: input.workspacesCollapsed,
+        collapsedProjectKeys: input.collapsedProjectKeys,
+        collapsedWorkspaceGroupKeys: input.collapsedWorkspaceGroupKeys,
+      });
+      expect(shortcuts.shortcutTargets).toEqual([
+        { serverId: "srv", workspaceId: "pinned" },
+        { serverId: "srv", workspaceId: "unpinned" },
+      ]);
+      expect(structural.projectIconTargets).toHaveLength(1);
+      expect(structural.projectIconTargets[0]?.projectViewKey).toBe("project");
+    });
   });
 });
 
@@ -301,13 +465,13 @@ it("label grouping excludes pins and collapsed buckets from shortcuts and dedupl
   expect(projection.shortcutModel.shortcutTargets.map((target) => target.workspaceId)).toEqual([
     "pinned",
     "shared",
-    "unpinned",
     "plain",
+    "unpinned",
   ]);
   input.collapsedWorkspaceGroupKeys.clear();
   expect(
     buildSidebarProjection(input).shortcutModel.shortcutTargets.map((target) => target.workspaceId),
-  ).toEqual(["pinned", "shared", "unpinned", "plain"]);
+  ).toEqual(["pinned", "shared", "plain", "unpinned"]);
 });
 
 it("excludes collapsed product areas and entire collapsed themes from keyboard navigation", () => {

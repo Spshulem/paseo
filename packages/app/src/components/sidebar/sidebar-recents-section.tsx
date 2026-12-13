@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
-import { MessageCircle } from "lucide-react-native";
+import MessageCircle from "lucide-react-native/icons/message-circle";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
 import { useSessionStore } from "@/stores/session-store";
@@ -9,16 +9,17 @@ import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store"
 import { DensityIcon } from "@/components/ui/density-icon";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { density, densityIconBox } from "@/styles/density";
-import { useSidebarModel } from "./sidebar-model";
+import { useSidebarListModel } from "./sidebar-model";
 import { SidebarSectionHeader } from "./sidebar-section-header";
-import { SidebarGroupToggleRow } from "./sidebar-group-toggle-row";
+import { SidebarShowMoreLink } from "./sidebar-group-link";
 import { createRecentConversationsSelector, type RecentConversation } from "./sidebar-recents";
 
 const RECENTS_SECTION_KEY = "sidebar:recents";
+const RECENTS_PREVIEW_COUNT = 5;
 
 export function SidebarRecentsSection({ onChatPress }: { onChatPress?: () => void }) {
   const { t } = useTranslation();
-  const { workspaceEntriesByKey } = useSidebarModel();
+  const { workspaceEntriesByKey } = useSidebarListModel();
   const selectRecents = useMemo(createRecentConversationsSelector, []);
   const select = useCallback(
     (state: ReturnType<typeof useSessionStore.getState>) =>
@@ -47,12 +48,13 @@ export function SidebarRecentsSection({ onChatPress }: { onChatPress?: () => voi
       />
       {collapsed ? null : (
         <>
-          {(showAll ? recents : recents.slice(0, 5)).map((chat) => (
+          {(showAll ? recents : recents.slice(0, RECENTS_PREVIEW_COUNT)).map((chat) => (
             <RecentConversationRow key={chat.key} chat={chat} onChatPress={onChatPress} />
           ))}
-          {recents.length > 5 ? (
-            <SidebarGroupToggleRow
+          {recents.length > RECENTS_PREVIEW_COUNT ? (
+            <SidebarShowMoreLink
               expanded={showAll}
+              hiddenCount={recents.length - RECENTS_PREVIEW_COUNT}
               onPress={toggleShowAll}
               testID="sidebar-recents-show-more"
             />

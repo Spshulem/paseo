@@ -10,9 +10,7 @@ import {
   AgentMetricSchema,
   AgentOptionControlSchema,
   AgentStatusSchema,
-  AgentTimelineItemPayloadSchema,
 } from "../messages.js";
-import type { SeedAgentTimelineOptions } from "./agent-timeline-store.js";
 import { toStoredAgentRecord } from "./agent-projections.js";
 import type { ManagedAgent } from "./agent-manager.js";
 import type { AgentSessionConfig } from "./agent-sdk-types.js";
@@ -31,8 +29,13 @@ const SERIALIZABLE_CONFIG_SCHEMA = z
     toolPolicy: z
       .object({
         preapproved: z.array(
-          z.object({ kind: z.literal("mcp"), server: z.string(), tool: z.string() }).strict(),
+          z.discriminatedUnion("kind", [
+            z.object({ kind: z.literal("mcp"), server: z.string(), tool: z.string() }).strict(),
+            z.object({ kind: z.literal("tool"), name: z.string() }).strict(),
+          ]),
         ),
+        unmatched: z.enum(["ask", "deny"]).optional(),
+        denyMessage: z.string().optional(),
       })
       .strict()
       .nullable()
@@ -43,38 +46,14 @@ const SERIALIZABLE_CONFIG_SCHEMA = z
   .nullable()
   .optional();
 
-const PERSISTENCE_HANDLE_SCHEMA = z.object({
+const PERSISTENCE_HANDLE_OBJECT_SCHEMA = z.object({
   provider: z.string(),
   sessionId: z.string(),
   nativeHandle: z.any().optional(),
   metadata: z.record(z.string(), z.any()).optional(),
 });
 
-const SUSPENDED_PROVIDER_SESSION_SCHEMA = z.object({
-  provider: z.string(),
-  persistence: PERSISTENCE_HANDLE_SCHEMA.extend({
-    nativeHandle: z.string().optional(),
-    metadata: z.record(z.string(), z.unknown()).optional(),
-  }).nullable(),
-  config: SERIALIZABLE_CONFIG_SCHEMA,
-  launchEnv: z.record(z.string(), z.string()).optional(),
-  checkpoint: z.object({ epoch: z.string(), seq: z.number().int().nonnegative() }),
-});
-
-const SWITCHED_TIMELINE_SCHEMA = z.object({
-  epoch: z.string(),
-  nextSeq: z.number().int().positive(),
-  rows: z.array(
-    z.object({
-      seq: z.number().int().positive(),
-      timestamp: z.string(),
-      item: AgentTimelineItemPayloadSchema,
-      turnId: z.string().optional(),
-      providerMessageId: z.string().optional(),
-      turnMetrics: z.array(AgentMetricSchema).optional(),
-    }),
-  ),
-});
+const PERSISTENCE_HANDLE_SCHEMA = PERSISTENCE_HANDLE_OBJECT_SCHEMA.nullable().optional();
 
 const RAW_STORED_AGENT_SCHEMA = z.object({
   id: z.string(),
@@ -106,10 +85,9 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   controls: z.array(AgentOptionControlSchema).optional(),
   // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01. Read-only; becomes controls.
   features: z.array(AgentFeatureSchema).optional(),
-  persistence: PERSISTENCE_HANDLE_SCHEMA.nullable().optional(),
+  persistence: PERSISTENCE_HANDLE_SCHEMA,
+  previousSessions: z.array(PERSISTENCE_HANDLE_OBJECT_SCHEMA).optional(),
   sessionMetrics: z.array(AgentMetricSchema).optional(),
-  suspendedProviderSessions: z.array(SUSPENDED_PROVIDER_SESSION_SCHEMA).optional(),
-  pendingProviderHandoff: z.string().nullable().optional(),
   lastError: z.string().nullable().optional(),
   requiresAttention: z.boolean().optional(),
   attentionReason: z.enum(["finished", "error", "permission"]).nullable().optional(),
@@ -139,9 +117,21 @@ export type StoredAgentRecord = Omit<RawStoredAgentRecord, "config" | "features"
   config?: Omit<RawStoredAgentConfig, "featureValues"> | null;
 };
 
+// COMPAT(daemonOwnedToolPolicy): added in v0.21.0, remove after 2027-06-08.
+// A daemon-owned agent stored without `unmatched` was refused everything it had not been granted.
+function foldDaemonOwnedToolPolicy(record: RawStoredAgentRecord): RawStoredAgentRecord["config"] {
+  const { config, owner } = record;
+  if (owner?.kind !== "daemon" || config?.toolPolicy?.unmatched) return config;
+  return {
+    ...config,
+    toolPolicy: { preapproved: [], ...config?.toolPolicy, unmatched: "deny" },
+  };
+}
+
 // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01.
 function foldLegacyRecordFields(record: RawStoredAgentRecord): StoredAgentRecord {
-  const { features, config, controls, ...rest } = record;
+  const { features, config: _config, controls, ...rest } = record;
+  const config = foldDaemonOwnedToolPolicy(record);
   return {
     ...rest,
     ...(config ? { config: foldFeatureValues(config) } : { config }),
@@ -155,8 +145,87 @@ export function parseStoredAgentRecord(value: unknown): StoredAgentRecord {
   return STORED_AGENT_SCHEMA.parse(value);
 }
 
+type StoredPersistenceHandle = z.infer<typeof PERSISTENCE_HANDLE_OBJECT_SCHEMA>;
+
+/** Appends a prior persistence handle to `previousSessions`, deduplicating by provider + id. */
+export function appendUniquePreviousSession(
+  previousSessions: readonly StoredPersistenceHandle[] | undefined,
+  handle: StoredPersistenceHandle | null | undefined,
+): StoredPersistenceHandle[] | undefined {
+  const existing = previousSessions ? [...previousSessions] : [];
+  if (!handle) return existing.length > 0 ? existing : undefined;
+  const alreadyPresent = existing.some(
+    (entry) =>
+      entry.provider === handle.provider &&
+      entry.sessionId === handle.sessionId &&
+      entry.nativeHandle === handle.nativeHandle,
+  );
+  if (!alreadyPresent) existing.push(handle);
+  return existing;
+}
+
+function resolveSnapshotFields(
+  agent: ManagedAgent,
+  existing: StoredAgentRecord | null | undefined,
+  overrides: {
+    hasTitleOverride: boolean;
+    hasInternalOverride: boolean;
+    options?: { title?: string | null; internal?: boolean };
+  },
+) {
+  const title = overrides.hasTitleOverride
+    ? (overrides.options?.title ?? null)
+    : (existing?.title ?? null);
+  const internal = overrides.hasInternalOverride
+    ? overrides.options?.internal
+    : (agent.internal ?? existing?.internal);
+  return { title, createdAt: existing?.createdAt, internal };
+}
+
+function mergeStoredAgentSnapshot(
+  agent: ManagedAgent,
+  existing: StoredAgentRecord | null | undefined,
+  overrides: {
+    hasTitleOverride: boolean;
+    hasInternalOverride: boolean;
+    hasPreviousSessionsOverride: boolean;
+    options?: {
+      title?: string | null;
+      internal?: boolean;
+      previousSessions?: StoredPersistenceHandle[];
+    };
+  },
+): StoredAgentRecord {
+  const record = toStoredAgentRecord(agent, resolveSnapshotFields(agent, existing, overrides));
+  if (existing && existing.archivedAt !== undefined) {
+    record.archivedAt = existing.archivedAt;
+  }
+  if (existing?.background) {
+    record.background = true;
+  }
+  const previousSessions = overrides.hasPreviousSessionsOverride
+    ? overrides.options?.previousSessions
+    : existing?.previousSessions;
+  if (previousSessions && previousSessions.length > 0) {
+    record.previousSessions = previousSessions;
+  }
+  record.resumeOnStartup =
+    Boolean(existing?.resumeOnStartup) && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
+  return record;
+}
+
+export interface AgentRecordChange {
+  /** Null when the record is new. */
+  previous: StoredAgentRecord | null;
+  /** Null when the record was removed. */
+  next: StoredAgentRecord | null;
+}
+
+export type AgentRecordChangeListener = (change: AgentRecordChange) => void;
+
 export class AgentStorage {
   private cache: Map<string, StoredAgentRecord> = new Map();
+  private readonly recordChangeListeners = new Set<AgentRecordChangeListener>();
   private pathById: Map<string, string> = new Map();
   private pathsById: Map<string, Set<string>> = new Map();
   private pendingWrites: Map<string, Promise<void>> = new Map();
@@ -180,6 +249,29 @@ export class AgentStorage {
 
   async initialize(): Promise<void> {
     await this.load();
+  }
+
+  /**
+   * Called after a record is stored or removed, once the cache holds the change. Runs on every
+   * write, including each snapshot of a streaming agent, so a listener must stay cheap. A
+   * listener that throws is logged and does not fail the write.
+   */
+  onRecordChange(listener: AgentRecordChangeListener): () => void {
+    this.recordChangeListeners.add(listener);
+    return () => {
+      this.recordChangeListeners.delete(listener);
+    };
+  }
+
+  private emitRecordChange(change: AgentRecordChange): void {
+    for (const listener of Array.from(this.recordChangeListeners)) {
+      try {
+        listener(change);
+      } catch (error) {
+        const agentId = change.next?.id ?? change.previous?.id;
+        this.logger.error({ err: error, agentId }, "Agent record change listener failed");
+      }
+    }
   }
 
   async listAll(): Promise<StoredAgentRecord[]> {
@@ -301,21 +393,23 @@ export class AgentStorage {
   }
 
   async listByProviderSession(
-    provider: string,
+    provider: string | readonly string[],
     providerHandleId: string,
+    options?: { includePreviousSessions?: boolean },
   ): Promise<StoredAgentRecord[]> {
     await this.load();
-    return Array.from(this.cache.values()).filter((record) => {
-      const handles = [
-        record.persistence,
-        ...(record.suspendedProviderSessions ?? []).map((entry) => entry.persistence),
-      ];
-      return handles.some(
-        (handle) =>
-          handle?.provider === provider &&
-          (handle.sessionId === providerHandleId || handle.nativeHandle === providerHandleId),
-      );
-    });
+    const includePrevious = options?.includePreviousSessions === true;
+    const matchesHandle = (handle: StoredPersistenceHandle | null | undefined) =>
+      !!handle &&
+      (handle.sessionId === providerHandleId || handle.nativeHandle === providerHandleId) &&
+      (typeof provider === "string"
+        ? handle.provider === provider
+        : provider.includes(handle.provider));
+    return Array.from(this.cache.values()).filter(
+      (record) =>
+        matchesHandle(record.persistence) ||
+        (includePrevious && (record.previousSessions?.some(matchesHandle) ?? false)),
+    );
   }
 
   async listByWorkspace(workspaceId: string): Promise<StoredAgentRecord[]> {
@@ -387,20 +481,26 @@ export class AgentStorage {
       this.removeIndexedPath(agentId, previousPath);
     }
 
+    const previousRecord = this.cache.get(agentId) ?? null;
     this.cache.set(agentId, record);
     this.indexOwner(record);
     this.pathById.set(agentId, nextPath);
+    this.emitRecordChange({ previous: previousRecord, next: record });
   }
 
   beginDelete(agentId: string): void {
     this.deleting.add(agentId);
   }
 
+  /** Ends a delete that did not happen; the agent's record takes writes again. */
+  abandonDelete(agentId: string): void {
+    this.deleting.delete(agentId);
+  }
+
   async remove(agentId: string): Promise<void> {
     await this.load();
     this.beginDelete(agentId);
     await (this.pendingWrites.get(agentId) ?? Promise.resolve());
-    await fs.rm(this.switchedTimelinePath(agentId), { force: true });
     const paths = Array.from(this.pathsById.get(agentId) ?? []);
     await Promise.all(
       paths.map(async (filePath) => {
@@ -426,10 +526,12 @@ export class AgentStorage {
       this.idsByWorkspace.get(workspaceId)?.delete(agentId);
       this.refreshPromptTime(workspaceId);
     }
+    const removed = this.cache.get(agentId) ?? null;
     this.cache.delete(agentId);
     this.removeOwnerIndex(agentId);
     this.pathById.delete(agentId);
     this.pathsById.delete(agentId);
+    if (removed) this.emitRecordChange({ previous: removed, next: null });
   }
 
   async applySnapshot(
@@ -437,11 +539,7 @@ export class AgentStorage {
     options?: {
       title?: string | null;
       internal?: boolean;
-      providerSwitch?: Pick<
-        StoredAgentRecord,
-        "suspendedProviderSessions" | "pendingProviderHandoff"
-      >;
-      clearProviderHandoff?: boolean;
+      previousSessions?: StoredPersistenceHandle[];
     },
   ): Promise<void> {
     await this.load();
@@ -449,55 +547,16 @@ export class AgentStorage {
       options !== undefined && Object.prototype.hasOwnProperty.call(options, "title");
     const hasInternalOverride =
       options !== undefined && Object.prototype.hasOwnProperty.call(options, "internal");
-    // oxlint-disable-next-line complexity
-    await this.queueRecordMutation(agent.id, (existing) => {
-      const record = toStoredAgentRecord(agent, {
-        title: hasTitleOverride ? (options?.title ?? null) : (existing?.title ?? null),
-        createdAt: existing?.createdAt,
-        internal: hasInternalOverride ? options?.internal : (agent.internal ?? existing?.internal),
-      });
-
-      // Preserve soft-delete/archive status across snapshot flushes. The
-      // projection runs inside the per-agent write queue so it cannot commit a
-      // stale pre-archive record after the archive mutation.
-      if (existing && existing.archivedAt !== undefined) {
-        record.archivedAt = existing.archivedAt;
-      }
-      // Background is fixed at creation; a runtime opened without it cannot clear it.
-      if (existing?.background) record.background = true;
-      record.suspendedProviderSessions =
-        options?.providerSwitch?.suspendedProviderSessions ?? existing?.suspendedProviderSessions;
-      record.pendingProviderHandoff = existing?.pendingProviderHandoff;
-      if (options?.clearProviderHandoff) record.pendingProviderHandoff = null;
-      if (options?.providerSwitch) {
-        record.pendingProviderHandoff = options.providerSwitch.pendingProviderHandoff;
-      }
-      record.resumeOnStartup =
-        existing?.resumeOnStartup && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
-      return record;
-    });
-  }
-
-  // Stored separately so listing agents never parses their transcripts.
-  private switchedTimelinePath(agentId: string): string {
-    return path.join(
-      this.baseDir,
-      "..",
-      "switched-timelines",
-      `${encodeURIComponent(agentId)}.json`,
+    const hasPreviousSessionsOverride =
+      options !== undefined && Object.prototype.hasOwnProperty.call(options, "previousSessions");
+    await this.queueRecordMutation(agent.id, (existing) =>
+      mergeStoredAgentSnapshot(agent, existing, {
+        hasTitleOverride,
+        hasInternalOverride,
+        hasPreviousSessionsOverride,
+        options,
+      }),
     );
-  }
-
-  async writeSwitchedTimeline(
-    agentId: string,
-    timeline: z.infer<typeof SWITCHED_TIMELINE_SCHEMA>,
-  ): Promise<void> {
-    await writeJsonFileAtomic(this.switchedTimelinePath(agentId), timeline);
-  }
-
-  async readSwitchedTimeline(agentId: string): Promise<SeedAgentTimelineOptions> {
-    const text = await fs.readFile(this.switchedTimelinePath(agentId), "utf8");
-    return SWITCHED_TIMELINE_SCHEMA.parse(JSON.parse(text));
   }
 
   async setTitle(agentId: string, title: string): Promise<void> {
