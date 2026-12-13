@@ -1816,15 +1816,19 @@ async function assemblePaseoDaemon({
       if (callerAgentId && !options?.voiceOnly) {
         await agentManager.refreshPluginTools(callerAgentId);
       }
-      const agentMcpServer = await createAgentMcpServer(
-        createAgentToolHostDependencies({
+      const agentMcpServer = await createAgentMcpServer({
+        ...createAgentToolHostDependencies({
           callerAgentId,
           paseoToolPolicy: callerAgentId
             ? agentManager.getPaseoToolPolicy(callerAgentId)
             : undefined,
           voiceOnly: options?.voiceOnly,
         }),
-      );
+        // Provider-launched sessions get a tiny discovery surface. The full policy-filtered
+        // catalog is fetched in search results and executed through the router, so Claude/Codex
+        // do not pay for every schema on every turn. Top-level MCP clients keep the direct catalog.
+        lazyToolLoading: callerAgentId !== undefined && !options?.voiceOnly,
+      });
 
       const handler = createMcpHandler(() => agentMcpServer, {
         legacy: "stateless",

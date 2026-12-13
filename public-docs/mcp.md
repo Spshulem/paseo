@@ -26,6 +26,12 @@ Depending on the provider, Paseo delivers tools through its native tool interfac
 
 If `daemon.tools` is absent, Paseo reads the older `daemon.mcp.injectIntoAgents` and `daemon.browserTools.enabled` settings.
 
+Provider-launched MCP sessions use lazy tool discovery. They initially receive only
+`paseo_tool_search` and `paseo_tool_call`; search returns the matching tool descriptions and
+input schemas, and the call tool executes the selected, policy-filtered tool. This keeps unused
+schemas out of the provider's initial context while preserving the complete catalog. Direct MCP
+clients that connect without an agent caller keep the individual tool entries.
+
 ## Limit Paseo tools by provider
 
 Use provider policies when different agent profiles should receive different Paseo tools. Keep

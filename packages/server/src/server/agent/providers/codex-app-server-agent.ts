@@ -3896,7 +3896,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     promise: Promise<void>;
     resolve: () => void;
     cancelRequested: boolean;
+    cancel: () => void;
   } | null = null;
+  // Shared read-only indexing work: a canceled prompt leaves it running for a retry to reuse.
+  private historyIndexTask: Promise<void> | null = null;
   private client: CodexAppServerClient | null = null;
   private readonly background = new CodexBackgroundInventory((event) => this.emitEvent(event));
   private threadRollbackAvailable = true;
@@ -4645,7 +4648,12 @@ export class CodexAppServerAgentSession implements AgentSession {
   // session whose projection Paseo already holds reads them here and drops the rest.
   private async ensureHistoryIndexed(): Promise<void> {
     if (this.historyIndexed) return;
-    await this.readThreadHistory(this.client);
+    this.historyIndexTask ??= this.readThreadHistory(this.client)
+      .then(() => undefined)
+      .finally(() => {
+        this.historyIndexTask = null;
+      });
+    await this.historyIndexTask;
   }
 
   private async loadPersistedSubAgentHistories(
@@ -5076,12 +5084,17 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
 
     let resolveStart!: () => void;
+    let cancelStart!: () => void;
+    const canceled = new Promise<void>((resolve) => {
+      cancelStart = resolve;
+    });
     const pendingStart = {
       promise: new Promise<void>((resolve) => {
         resolveStart = resolve;
       }),
       resolve: () => resolveStart(),
       cancelRequested: false,
+      cancel: () => cancelStart(),
     };
     this.pendingForegroundStart = pendingStart;
 
@@ -5110,7 +5123,14 @@ export class CodexAppServerAgentSession implements AgentSession {
 
       if (this.currentThreadId) {
         await this.ensureThreadLoaded();
-        await this.ensureHistoryIndexed();
+        // Indexing is shared read-only work. Release a canceled prompt immediately while
+        // letting a retry reuse that work; never let the canceled prompt reach turn/start.
+        await Promise.race([
+          this.ensureHistoryIndexed(),
+          canceled.then(() => {
+            throw new AgentTurnStartCanceledError();
+          }),
+        ]);
       } else {
         await this.ensureThread();
       }
@@ -5897,6 +5917,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     const pendingStart = this.pendingForegroundStart;
     if (pendingStart) {
       pendingStart.cancelRequested = true;
+      pendingStart.cancel();
       await pendingStart.promise;
     }
     const foregroundTurnId = this.activeForegroundTurnId;
@@ -5945,6 +5966,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
     if (this.pendingForegroundStart) {
       this.pendingForegroundStart.cancelRequested = true;
+      this.pendingForegroundStart.cancel();
     }
     this.connectAbort?.abort(new Error("Codex app-server force-stopped"));
 

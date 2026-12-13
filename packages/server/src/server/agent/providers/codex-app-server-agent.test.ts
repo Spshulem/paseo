@@ -6764,6 +6764,58 @@ describe("Codex app-server provider", () => {
     await session.close();
   });
 
+  test("cancels history-blocked startup and retries on the same session without duplicating replay", async () => {
+    const historyRead = deferred<unknown>();
+    const historyRequested = deferred<void>();
+    let fullReads = 0;
+    const appServer = createFakeCodexAppServer({
+      "thread/read": (value) => {
+        const params = value as { includeTurns?: boolean };
+        if (!params.includeTurns) return { thread: { historyMode: "legacy" } };
+        fullReads++;
+        historyRequested.resolve();
+        return historyRead.promise;
+      },
+    });
+    const session = new CodexAppServerAgentSession(
+      createConfig({ cwd: "/workspace/project" }),
+      { sessionId: "thread-1" },
+      createTestLogger(),
+      async () => appServer.child,
+    );
+    const first = session.startTurn("This canceled prompt must never reach Codex.");
+    const canceled = expect(first).rejects.toThrow("canceled before starting");
+    try {
+      await historyRequested.promise;
+      let interrupted = false;
+      const interrupt = session.interrupt().then(() => {
+        interrupted = true;
+        return undefined;
+      });
+      await vi.waitFor(() => expect(interrupted).toBe(true), { timeout: 1000 });
+      await interrupt;
+      await canceled;
+      expect(appServer.requests().filter((request) => request.method === "turn/start")).toEqual([]);
+
+      const retry = session.startTurn("Retry after the history read completes.");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(fullReads).toBe(1);
+      expect(appServer.requests().filter((request) => request.method === "turn/start")).toEqual([]);
+      historyRead.resolve({ thread: { turns: [] } });
+      await retry;
+      expect(fullReads).toBe(1);
+      expect(
+        appServer.requests().filter((request) => request.method === "turn/start"),
+      ).toHaveLength(1);
+      appServer.assertNoErrors();
+    } finally {
+      historyRead.resolve({ thread: { turns: [] } });
+      await first.catch(() => undefined);
+      await canceled.catch(() => undefined);
+      await session.close();
+    }
+  });
+
   test("cancels a cold start before it can issue a native turn", async () => {
     const threadStart = deferred<{ thread: { id: string } }>();
     const appServer = createFakeCodexAppServer({

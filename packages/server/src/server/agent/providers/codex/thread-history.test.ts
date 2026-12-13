@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { readCodexThreadHistory } from "./thread-history.js";
 
 import { createTestLogger } from "../../../../test-utils/test-logger.js";
 import type { AgentSession, AgentStreamEvent } from "../../agent-sdk-types.js";
@@ -69,6 +70,60 @@ function historyRequests(appServer: FakeCodexAppServer) {
     )
     .map((request) => ({ method: request.method, params: request.params }));
 }
+
+function paginatedClient(pages: Record<string, { ids: string[]; nextCursor: string | null }>) {
+  const requested: Array<string | undefined> = [];
+  return {
+    requested,
+    request: async (method: string, params?: unknown) => {
+      if (method === "thread/read") return { thread: { historyMode: "paginated" } };
+      const { cursor } = params as { cursor?: string };
+      requested.push(cursor);
+      const page = pages[cursor ?? "first"];
+      if (!page) throw new Error(`No page at ${cursor}`);
+      return {
+        data: page.ids.map((id) => ({ turnId: "turn-1", item: agentItem(id, id) })),
+        nextCursor: page.nextCursor,
+      };
+    },
+  };
+}
+
+describe("paginated read prefetch", () => {
+  // Each page is a round trip through a shared event loop; on a busy daemon the wait between
+  // pages, not Codex, dominated a 141-page read. Overlap the next request with consumption.
+  test("requests the next page while the consumer still holds the current one", async () => {
+    const client = paginatedClient({
+      first: { ids: ["a", "b"], nextCursor: "p2" },
+      p2: { ids: ["c"], nextCursor: null },
+    });
+    const { rows } = await readCodexThreadHistory(client, "thread-1");
+
+    const first = await rows.next();
+    expect(first.value?.item).toMatchObject({ id: "a" });
+    expect(client.requested).toEqual([undefined, "p2"]);
+
+    const rest: unknown[] = [];
+    for await (const row of rows) rest.push(row.item);
+    expect(rest).toEqual([
+      expect.objectContaining({ id: "b" }),
+      expect.objectContaining({ id: "c" }),
+    ]);
+    expect(client.requested).toEqual([undefined, "p2"]);
+  });
+
+  test("a consumer that stops early leaves no unhandled prefetch failure", async () => {
+    const client = paginatedClient({ first: { ids: ["a"], nextCursor: "missing" } });
+    const { rows } = await readCodexThreadHistory(client, "thread-1");
+
+    expect((await rows.next()).value?.item).toMatchObject({ id: "a" });
+    // The prefetched page fails while nobody awaits it, then the consumer stops.
+    await new Promise((resolve) => setImmediate(resolve));
+    await rows.return(undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(client.requested).toEqual([undefined, "missing"]);
+  });
+});
 
 describe("Codex thread history", () => {
   test("loads a paginated thread through pages", async () => {
