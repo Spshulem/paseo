@@ -34,6 +34,13 @@
         "buildType": "apk",
         "gradleCommand": ":app:assembleRelease -x lint -x lintVitalAnalyzeRelease -x lintVitalRelease -x generateReleaseLintModel -x generateReleaseLintVitalModel"
       }
+    },
+    "groups": {
+      "extends": "production",
+      "distribution": "internal",
+      "env": {
+        "APP_VARIANT": "groups"
+      }
     }
   },
   "submit": {
