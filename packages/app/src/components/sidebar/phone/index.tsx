@@ -16,6 +16,7 @@ import {
   type SidebarListBottomInsets,
 } from "@/components/sidebar/sidebar-list-scroll";
 import { leadingLineGap, SIDEBAR_ITEM_GAP } from "@/components/sidebar/sidebar-metrics";
+import { CompactSidebarNavRows } from "@/components/sidebar/sidebar-nav-rows";
 import { SidebarSectionRule } from "@/components/sidebar/sidebar-section-header";
 import { iconSizeFor } from "@/components/ui/control-geometry";
 import { FloatingCapsule } from "@/components/ui/floating-action-button";
@@ -151,8 +152,8 @@ function PhoneHostsButton({
 /**
  * The top line (Paseo lockup on the 16pt left rail and the non-floating display/hosts capsule —
  * plus pointer close button inside the capsule when `showCloseButton` is set — on the right rail),
- * then the Usage summary strip when enabled in the sidebar, then the Plugins group, then the rule
- * above the list. The first section bar follows the line as it follows a section.
+ * then the Usage summary strip when enabled in the sidebar, then the nav rows (New workspace,
+ * History, Search, Schedules), then the Plugins group, then the rule above the list. The first section bar follows the line as it follows a section.
  */
 export const PhoneListTopView = memo(function PhoneListTopView({
   plugins,
@@ -208,10 +209,11 @@ export const PhoneListTopView = memo(function PhoneListTopView({
           <UsageSidebarItem />
         </View>
       ) : null}
+      <CompactSidebarNavRows style={styles.navRows} onBeforeNavigate={actions.closeSidebar} />
       {hasPlugins ? (
-        <PhonePluginsGroup items={plugins} ruled={false} onBeforeNavigate={actions.closeSidebar} />
+        <PhonePluginsGroup items={plugins} ruled onBeforeNavigate={actions.closeSidebar} />
       ) : null}
-      {hasPlugins ? <SidebarSectionRule testID="sidebar-nav-separator" /> : null}
+      <SidebarSectionRule testID="sidebar-nav-separator" />
     </View>
   );
 });
@@ -239,6 +241,10 @@ const styles = StyleSheet.create((theme) => ({
   },
   topCapsule: {
     flexShrink: 0,
+  },
+  navRows: {
+    paddingHorizontal: theme.spacing[2],
+    gap: 2,
   },
   usageStrip: {
     paddingHorizontal: theme.spacing[2],

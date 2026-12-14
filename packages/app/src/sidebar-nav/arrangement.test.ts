@@ -47,6 +47,9 @@ function sources(input: {
   };
 }
 
+/** The built-in header rows, in their default order. */
+const BUILTIN_HEADER = ["new-workspace", "history", "search", "schedules"];
+
 /** What Settings › Sidebar lists: each place with its rows and their arrows. */
 function listed(layout: SidebarLayout, from: SidebarItemSources) {
   return sidebarPlaces(arrangeSidebarItems(layout, from)).map((place) => ({
@@ -113,7 +116,7 @@ describe("arrangeSidebarItems on compact", () => {
       { place: "plugins", rows: [{ key: inboxKey, move: null }] },
       { place: "more", rows: [{ key: linearKey, move: null }] },
     ]);
-    expect(listed("wide", sources({}))).toEqual([
+    expect(listed("wide", sources({})).filter((place) => place.place === "footer")).toEqual([
       { place: "footer", rows: [{ key: "usage", move: null }] },
     ]);
   });
@@ -192,6 +195,7 @@ describe("moveSidebarItem", () => {
     });
 
     expect(shownKeys(arrangeSidebarItems("wide", apply(from, change)).header)).toEqual([
+      ...BUILTIN_HEADER,
       deploysKey,
       inboxKey,
     ]);
@@ -216,14 +220,18 @@ describe("setSidebarItemVisible", () => {
 });
 
 describe("arrangeSidebarItems on wide", () => {
-  it("lists only header plugins under header and footer items under footer", () => {
+  it("lists the built-in and plugin nav rows under header and the footer items under footer", () => {
     expect(
       listed("wide", sources({ headerPlugins: [inbox, deploys], footerPlugins: [linear] })),
     ).toEqual([
       {
         place: "header",
         rows: [
-          { key: inboxKey, move: [false, true] },
+          { key: "new-workspace", move: [false, true] },
+          { key: "history", move: [true, true] },
+          { key: "search", move: [true, true] },
+          { key: "schedules", move: [true, true] },
+          { key: inboxKey, move: [true, true] },
           { key: deploysKey, move: [true, false] },
         ],
       },
@@ -246,13 +254,13 @@ describe("arrangeSidebarItems on wide", () => {
       }),
     );
 
-    expect(shownKeys(arrangement.header)).toEqual([inboxKey]);
+    expect(shownKeys(arrangement.header)).toEqual([...BUILTIN_HEADER, inboxKey]);
   });
 
   it("types each place by its section", () => {
     const arrangement = arrangeSidebarItems("wide", sources({}));
 
-    expectTypeOf(shownSidebarItems(arrangement.header)).toEqualTypeOf<PluginSidebarNavItem[]>();
+    expectTypeOf(shownSidebarItems(arrangement.header)).toEqualTypeOf<SidebarNavItem<"header">[]>();
     expectTypeOf(shownSidebarItems(arrangement.footer)).toEqualTypeOf<SidebarNavItem<"footer">[]>();
   });
 });

@@ -114,7 +114,6 @@ function makeIntent(overrides: Partial<ShellIntent> = {}): ShellIntent {
 const FOOTER_LABELS = {
   addProject: "Add project",
   hosts: "Hosts",
-  schedules: "Schedules",
   archived: "Archived",
   settings: "Settings",
   searchHosts: "Search hosts",
@@ -133,7 +132,6 @@ function SidebarFooterHarness({ queryClient }: { queryClient: QueryClient }) {
         <ShellLayoutProvider intent={FOOTER_TEST_INTENT} reconcileOverlayStore={false}>
           <SidebarFooter
             handleOpenProject={NOOP}
-            handleSchedules={NOOP}
             handleArchived={NOOP}
             handleSettings={NOOP}
             labels={FOOTER_LABELS}
@@ -171,7 +169,6 @@ function SyncShellHarness({
         <ShellLayoutProvider intent={intent}>
           <SidebarFooter
             handleOpenProject={NOOP}
-            handleSchedules={NOOP}
             handleArchived={NOOP}
             handleSettings={NOOP}
             labels={FOOTER_LABELS}

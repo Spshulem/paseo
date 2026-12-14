@@ -25,6 +25,7 @@ import {
   expectFooterOrder,
   expectFooterSettingsKeys,
   expectSidebarItemHidden,
+  expectStoredSidebarNav,
   expectSidebarNavSettingsOrder,
   expectSidebarNavSettingsRow,
   expectSidebarOrder,
@@ -56,9 +57,7 @@ async function showDeveloperToast(page: Page): Promise<void> {
 test("developer toasts leave concurrent sidebar layout checks uninterrupted", async ({ page }) => {
   await gotoAppShell(page);
   await showDeveloperToast(page);
-  await expect(page.locator('[data-testid="sidebar-search"]:visible')).toBeVisible();
-  await expect(page.locator('[data-testid="sidebar-global-new-workspace"]:visible')).toBeVisible();
-  await expectFooterIconRow(page, { usageIcon: false });
+  await expectSidebarOrder(page, ["new-workspace", "history", "search", "schedules"]);
   await expect(page.locator("#error-toast")).toBeHidden();
 });
 
@@ -115,30 +114,86 @@ test("Usage is offered once: as the Usage item, or while it is off as the footer
 });
 
 test.describe("Sidebar items in Appearance settings", () => {
-  test("places Search and New workspace in the top bar and Schedules in the footer cleanly", async ({
+  test("lists the built-in and plugin nav rows and lets the owner reorder and hide them", async ({
     page,
   }) => {
     await gotoAppShell(page);
 
-    await expect(page.locator('[data-testid="sidebar-search"]:visible')).toBeVisible();
-    await expect(
-      page.locator('[data-testid="sidebar-global-new-workspace"]:visible'),
-    ).toBeVisible();
-    await expect(page.locator('[data-testid="sidebar-schedules"]:visible')).toBeVisible();
-    await expect(page.locator('[data-testid="sidebar-nav-drag-strip"]:visible')).toHaveCount(0);
-    await expect(page.locator('[data-testid="sidebar-nav-separator"]:visible')).toHaveCount(0);
+    await test.step("the sidebar starts in the default order", async () => {
+      await expectSidebarOrder(page, ["new-workspace", "history", "search", "schedules"]);
+      await expect(page.locator('[data-testid="sidebar-nav-separator"]:visible')).toHaveCount(1);
+    });
 
-    await openSidebarNavSettings(page);
-    await expect(page.getByTestId("sidebar-nav-section-header")).toHaveCount(0);
-    await expect(page.getByTestId("sidebar-nav-section-footer")).toBeVisible();
+    await test.step("the Sidebar section lists every item in the same order", async () => {
+      await openSidebarNavSettings(page);
+      // The section explains itself through the header's info tooltip, not a paragraph.
+      await expect(page.getByTestId("sidebar-nav-section-header-info")).toHaveAccessibleName(
+        "About Header",
+      );
+      await expectSidebarNavSettingsOrder(page, [
+        "new-workspace",
+        "history",
+        "search",
+        "schedules",
+      ]);
+      await expectSidebarNavSettingsRow(page, {
+        key: "history",
+        label: "History",
+        visible: true,
+      });
+      // Items with a keyboard shortcut badge it next to their name. Chords render
+      // with Ctrl off macOS, which is what the browser project runs on.
+      await expect(
+        page.getByTestId("sidebar-nav-item-new-workspace").getByText("Ctrl+N", { exact: true }),
+      ).toBeVisible();
+    });
+
+    await test.step("moving Schedules up twice lifts it above History", async () => {
+      await moveSidebarNavItemUp(page, "schedules");
+      await expectSidebarNavSettingsOrder(page, [
+        "new-workspace",
+        "history",
+        "schedules",
+        "search",
+      ]);
+      await moveSidebarNavItemUp(page, "schedules");
+      await expectSidebarNavSettingsOrder(page, [
+        "new-workspace",
+        "schedules",
+        "history",
+        "search",
+      ]);
+
+      await leaveSettings(page);
+      await expectSidebarOrder(page, ["new-workspace", "schedules", "history", "search"]);
+    });
+
+    await test.step("turning History off removes it from the sidebar", async () => {
+      await openSidebarNavSettings(page);
+      await setSidebarNavItemVisible(page, "history", false);
+      await expectStoredSidebarNav(page, [
+        { key: "new-workspace", visible: true },
+        { key: "schedules", visible: true },
+        { key: "history", visible: false },
+        { key: "search", visible: true },
+      ]);
+
+      await leaveSettings(page);
+      await expectSidebarItemHidden(page, "history");
+      await expectSidebarOrder(page, ["new-workspace", "schedules", "search"]);
+    });
+
+    await test.step("the sidebar keeps that shape across a reload", async () => {
+      await page.reload();
+      await expectSidebarItemHidden(page, "history");
+      await expectSidebarOrder(page, ["new-workspace", "schedules", "search"]);
+    });
   });
 
-  test("ignores retired built-in header keys without rendering empty header chrome", async ({
-    page,
-  }) => {
+  test("renders no top-level items when every one is turned off", async ({ page }) => {
     await seedSidebarNavPreferences(page, [
       { key: "new-workspace", visible: false },
-      { key: "history", visible: true },
+      { key: "history", visible: false },
       { key: "search", visible: false },
       { key: "schedules", visible: false },
     ]);
@@ -147,11 +202,11 @@ test.describe("Sidebar items in Appearance settings", () => {
     await expect(page.locator('[data-testid="sidebar-settings"]:visible')).toBeVisible({
       timeout: 30_000,
     });
-    await expect(page.locator('[data-testid="sidebar-search"]:visible')).toBeVisible();
-    await expect(
-      page.locator('[data-testid="sidebar-global-new-workspace"]:visible'),
-    ).toBeVisible();
-    await expect(page.locator('[data-testid="sidebar-schedules"]:visible')).toBeVisible();
+    await expectSidebarItemHidden(page, "new-workspace");
+    await expectSidebarItemHidden(page, "history");
+    await expectSidebarItemHidden(page, "search");
+    await expectSidebarItemHidden(page, "schedules");
+    // Nothing is left above the Workspaces section: no drag strip, no empty divider.
     await expect(page.locator('[data-testid="sidebar-nav-drag-strip"]:visible')).toHaveCount(0);
     await expect(page.locator('[data-testid="sidebar-nav-separator"]:visible')).toHaveCount(0);
   });

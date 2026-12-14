@@ -1,4 +1,4 @@
-import { router, usePathname } from "expo-router";
+import { usePathname } from "expo-router";
 import { SidebarViewSlot } from "@/plugins/sidebar-view";
 import { useAddHost } from "@/hosts/add-host";
 import type { LucideIcon } from "lucide-react-native";
@@ -24,7 +24,6 @@ import { Gesture, ScrollView as GHScrollView } from "react-native-gesture-handle
 import { useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { WINDOW_NO_DRAG_DATASET } from "@/components/desktop/titlebar-drag-region";
 import { TitlebarDragSurface } from "@/components/desktop/titlebar-drag-surface";
 import { WindowSidebarMenuToggle } from "@/components/headers/sidebar-menu-toggle";
 import { resolveDesktopSidebarWidth } from "@/components/desktop-sidebar-layout";
@@ -44,18 +43,14 @@ import { SidebarSeparator } from "@/components/sidebar/sidebar-separator";
 import { SidebarListTopScrimProvider } from "@/components/sidebar/sidebar-list-scroll";
 import { SidebarToastRegion, SidebarToastStage } from "@/components/sidebar/sidebar-toast-region";
 import { SidebarSelectionHost } from "@/sidebar-selection";
-import {
-  SidebarNavRows,
-  useOpenNewWorkspace,
-  useVisibleSidebarNavItems,
-} from "@/components/sidebar/sidebar-nav-rows";
+import { SidebarNavRows, useVisibleSidebarNavItems } from "@/components/sidebar/sidebar-nav-rows";
 import { SidebarFooterIconHighlight } from "@/components/sidebar/sidebar-footer-icon-highlight";
 import { SidebarHelpMenu } from "@/components/sidebar/sidebar-help-menu";
 import { SidebarHostPicker } from "@/components/sidebar/sidebar-host-picker";
 import { SidebarFooterOverflowMenu } from "@/components/sidebar/sidebar-footer-overflow-menu";
 import type { SidebarFooterAction } from "@/components/sidebar-footer-layout";
 import { ICON_BUTTON_SIZES, iconSizeFor, mapLayout } from "@/components/ui/control-geometry";
-import { iconButtonChromeHang, useIconButtonChromeStyle } from "@/components/ui/icon-button-chrome";
+import { iconButtonChromeHang } from "@/components/ui/icon-button-chrome";
 import { SidebarResizeHandle } from "@/components/sidebar-resize-handle";
 import { DensityIcon } from "@/components/ui/density-icon";
 import { Shortcut } from "@/components/ui/shortcut";
@@ -79,7 +74,6 @@ import { PluginSidebarItem } from "@/plugins/sidebar-items";
 import {
   builtinSidebarNavIcon,
   builtinSidebarNavLabelKey,
-  builtinSidebarNavShortcutAction,
   shownSidebarItems,
   useSidebarArrangement,
   type BuiltinSidebarItemId,
@@ -89,11 +83,7 @@ import { usePanelStore } from "@/stores/panel-store";
 import { useHasWindowChromeObstruction, WindowChromeSafeArea } from "@/utils/desktop-window";
 import { useCloseAgentListGesture } from "@/mobile-panels/gestures";
 import { MobilePanelOverlay } from "@/mobile-panels/presentation";
-import {
-  buildSchedulesRoute,
-  buildSettingsHostSectionRoute,
-  buildSettingsSectionRoute,
-} from "@/utils/host-routes";
+import { buildSettingsHostSectionRoute, buildSettingsSectionRoute } from "@/utils/host-routes";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { useSettingsSidebarWorkspace } from "@/navigation/settings-presentation";
 import { openSettingsFromSidebar } from "@/navigation/settings-navigation";
@@ -135,9 +125,6 @@ interface SidebarLabels {
   addProject: string;
   archived: string;
   hosts: string;
-  newWorkspace: string;
-  schedules: string;
-  search: string;
   settings: string;
   searchHosts: string;
   usage: string;
@@ -206,19 +193,11 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
     setCommandCenterOpen(true, { tab: "archived" });
   }, [setCommandCenterOpen]);
 
-  const handleSchedules = useCallback(() => {
-    closeSidebar();
-    router.push(buildSchedulesRoute());
-  }, [closeSidebar]);
-
   const labels = useMemo(
     (): SidebarLabels => ({
       addProject: t("sidebar.actions.addProject"),
       archived: t("sidebar.archived.title"),
       hosts: t("sidebar.actions.hosts"),
-      newWorkspace: t(builtinSidebarNavLabelKey("new-workspace")),
-      schedules: t(builtinSidebarNavLabelKey("schedules")),
-      search: t(builtinSidebarNavLabelKey("search")),
       settings: t("sidebar.actions.settings"),
       searchHosts: t("sidebar.host.searchPlaceholder"),
       usage: t(builtinSidebarNavLabelKey("usage")),
@@ -415,7 +394,6 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
             <SidebarFooter
               handleOpenProject={handleOpenProject}
               handleArchived={handleArchived}
-              handleSchedules={handleSchedules}
               handleSettings={handleSettings}
               labels={labels}
               handleAddHost={handleAddHost}
@@ -437,7 +415,6 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
       handleManageHosts,
       handleOpenHostSettings,
       handleOpenProject,
-      handleSchedules,
       handleSettings,
       hasDesktopNavRows,
       isCompactLayout,
@@ -462,14 +439,7 @@ export const LeftSidebar = memo(function LeftSidebar({ active }: { active: boole
             dragWidth={dragWidth}
           >
             <View style={sidebarSurfaceStyle}>
-              <SidebarTopChrome
-                isCompact={isCompactLayout}
-                isDocked={isDocked}
-                active={active}
-                closeSidebar={closeSidebar}
-                searchLabel={labels.search}
-                newWorkspaceLabel={labels.newWorkspace}
-              />
+              <SidebarTopChrome isCompact={isCompactLayout} isDocked={isDocked} active={active} />
 
               <PhoneSidebarChrome
                 enabled={isCompactLayout}
@@ -608,54 +578,23 @@ const SidebarTopChrome = memo(function SidebarTopChrome({
   isCompact,
   isDocked,
   active,
-  closeSidebar,
-  searchLabel,
-  newWorkspaceLabel,
 }: {
   isCompact: boolean;
   isDocked: boolean;
   active: boolean;
-  closeSidebar: () => void;
-  searchLabel: string;
-  newWorkspaceLabel: string;
 }) {
   if (isCompact) {
     return <WindowChromeSafeArea placement="below" />;
   }
-  return (
-    <DesktopSidebarTopChrome
-      isDocked={isDocked}
-      active={active}
-      closeSidebar={closeSidebar}
-      searchLabel={searchLabel}
-      newWorkspaceLabel={newWorkspaceLabel}
-    />
-  );
+  return <DesktopSidebarTopChrome isDocked={isDocked} active={active} />;
 });
 
-function DesktopSidebarTopChrome({
-  isDocked,
-  active,
-  closeSidebar,
-  searchLabel,
-  newWorkspaceLabel,
-}: {
-  isDocked: boolean;
-  active: boolean;
-  closeSidebar: () => void;
-  searchLabel: string;
-  newWorkspaceLabel: string;
-}) {
+function DesktopSidebarTopChrome({ isDocked, active }: { isDocked: boolean; active: boolean }) {
   const hasTopLeftWindowControls = useHasWindowChromeObstruction("top-left");
-  const setCommandCenterOpen = useKeyboardShortcutsStore((state) => state.setCommandCenterOpen);
-  const searchKeys = useShortcutKeys(builtinSidebarNavShortcutAction("search"));
-  const newWorkspaceKeys = useShortcutKeys(builtinSidebarNavShortcutAction("new-workspace"));
-  const handleSearch = useCallback(() => {
-    setCommandCenterOpen(true);
-  }, [setCommandCenterOpen]);
-  const handleNewWorkspace = useOpenNewWorkspace(closeSidebar);
   const showSidebarToggle = !hasTopLeftWindowControls && (isDocked || active);
 
+  // Search and New workspace are rows of the nav group below rather than title-bar icons; the
+  // Command Center and New workspace shortcuts are unchanged.
   return (
     <View style={styles.sidebarDragArea}>
       <TitlebarDragSurface style={styles.desktopChromeRow}>
@@ -664,64 +603,11 @@ function DesktopSidebarTopChrome({
         ) : null}
         <View style={styles.chromeSpacer} />
         {DEV_BUILD_LABEL ? <DevBuildBadge label={DEV_BUILD_LABEL} /> : null}
-        <View style={styles.topBarActions}>
-          <TopBarIconButton
-            onPress={handleSearch}
-            testID="sidebar-search"
-            label={searchLabel}
-            icon={builtinSidebarNavIcon("search")}
-            shortcutKeys={searchKeys}
-          />
-          <TopBarIconButton
-            onPress={handleNewWorkspace}
-            testID="sidebar-global-new-workspace"
-            label={newWorkspaceLabel}
-            icon={builtinSidebarNavIcon("new-workspace")}
-            shortcutKeys={newWorkspaceKeys}
-          />
-        </View>
       </TitlebarDragSurface>
     </View>
   );
 }
 
-function TopBarIconButton({
-  onPress,
-  testID,
-  label,
-  icon,
-  shortcutKeys,
-}: {
-  onPress: () => void;
-  testID: string;
-  label: string;
-  icon: LucideIcon;
-  shortcutKeys?: ReturnType<typeof useShortcutKeys>;
-}) {
-  const buttonStyle = useIconButtonChromeStyle({ size: "large" });
-  return (
-    <Tooltip delayDuration={300} enabledOnDesktop enabledOnMobile={false}>
-      <TooltipTrigger
-        style={buttonStyle}
-        testID={testID}
-        nativeID={testID}
-        collapsable={false}
-        accessible
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        dataSet={WINDOW_NO_DRAG_DATASET}
-        onPress={onPress}
-      >
-        {({ hovered }) => (
-          <DensityIcon icon={icon} size="md" color={hovered ? "foreground" : "foregroundMuted"} />
-        )}
-      </TooltipTrigger>
-      <TooltipContent side="bottom" align="center" offset={8} testID={`${testID}-tooltip`}>
-        <IconTooltipContent label={label} shortcutKeys={shortcutKeys} />
-      </TooltipContent>
-    </Tooltip>
-  );
-}
 function FooterIconButton({
   buttonRef,
   onPress,
@@ -830,7 +716,6 @@ function IconTooltipContent({
 export function SidebarFooter({
   handleOpenProject,
   handleArchived,
-  handleSchedules,
   handleSettings,
   labels,
   handleAddHost,
@@ -840,13 +725,11 @@ export function SidebarFooter({
 }: {
   handleOpenProject: () => void;
   handleArchived: () => void;
-  handleSchedules: () => void;
   handleSettings: () => void;
   labels: {
     addProject: string;
     archived: string;
     hosts: string;
-    schedules: string;
     settings: string;
     searchHosts: string;
     usage: string;
@@ -862,7 +745,7 @@ export function SidebarFooter({
   const isInline = (action: SidebarFooterAction) => inline.includes(action);
 
   // One line of icons: Add project, Usage (unless the Usage item above opens it), Hosts,
-  // Schedules, Archived, then Help and Settings at the end. Actions that don't fit move behind
+  // Archived, then Help and Settings at the end. Actions that don't fit move behind
   // a caret before Settings.
   return (
     <UsageSidebarRoot>
@@ -887,14 +770,6 @@ export function SidebarFooter({
               onOpenHostSettings={handleOpenHostSettings}
             />
           ) : null}
-          {isInline("schedules") ? (
-            <FooterIconButton
-              onPress={handleSchedules}
-              testID="sidebar-schedules"
-              label={labels.schedules}
-              icon={builtinSidebarNavIcon("schedules")}
-            />
-          ) : null}
           {isInline("archived") ? (
             <FooterIconButton
               onPress={handleArchived}
@@ -911,7 +786,6 @@ export function SidebarFooter({
               labels={labels}
               onAddProject={handleOpenProject}
               onArchived={handleArchived}
-              onSchedules={handleSchedules}
               onSettings={handleSettings}
               onAddHost={handleAddHost}
               onManageHosts={handleManageHosts}

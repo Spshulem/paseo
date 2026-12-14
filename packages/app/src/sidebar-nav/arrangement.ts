@@ -53,8 +53,8 @@ interface PlaceDefinition {
 
 /**
  * Where each layout puts the items the user arranges, in the order the places appear. What a
- * layout always draws, such as the compact floating controls or Schedules in the compact More
- * sheet, is the layout's own frame and is not listed here. To add a place or a layout, add it
+ * layout always draws, such as the compact floating controls, the compact nav rows (New workspace,
+ * History, Search, Schedules) or Schedules in the compact More sheet, is the layout's own frame and is not listed here. To add a place or a layout, add it
  * here.
  */
 const ARRANGEMENTS = {
@@ -72,7 +72,7 @@ const ARRANGEMENTS = {
     header: {
       title: "settings.appearance.sidebar.header.title",
       info: "settings.appearance.sidebar.header.description",
-      holdings: [pluginItems("header")],
+      holdings: [everyItem("header")],
     },
     footer: {
       title: "settings.appearance.sidebar.footer.title",

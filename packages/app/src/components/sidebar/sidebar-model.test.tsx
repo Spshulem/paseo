@@ -173,6 +173,23 @@ describe("sidebar model", () => {
     unsubUnchanged();
   });
 
+  // Recents lists chats by their workspace's name in every grouping, so it reads this store; the
+  // `workspaceEntriesByKey` map stays empty in project mode on purpose.
+  it("keeps every workspace entry in the entries store in project mode", () => {
+    act(() => {
+      seedTwoProjects();
+    });
+
+    const { result } = renderHook(() => useSidebarListModel(), { wrapper: Provider });
+
+    expect(result.current.groupMode).toBe("project");
+    expect(result.current.workspaceEntriesByKey.size).toBe(0);
+    expect([...result.current.entriesStore.getSnapshot().keys()].sort()).toEqual([
+      `${SERVER_ID}:ws-1`,
+      `${SERVER_ID}:ws-2`,
+    ]);
+  });
+
   it("delivers matching workspaceGroups and workspaceEntriesByKey together in status mode", () => {
     act(() => {
       useSidebarViewStore.getState().setGroupMode("status");

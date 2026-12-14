@@ -9,7 +9,7 @@ import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store"
 import { DensityIcon } from "@/components/ui/density-icon";
 import { PressHighlight } from "@/components/ui/press-highlight";
 import { density, densityIconBox } from "@/styles/density";
-import { useSidebarListModel } from "./sidebar-model";
+import { useSidebarEntriesMap, useSidebarListModel } from "./sidebar-model";
 import { SidebarSectionHeader } from "./sidebar-section-header";
 import { SidebarShowMoreLink } from "./sidebar-group-link";
 import { createRecentConversationsSelector, type RecentConversation } from "./sidebar-recents";
@@ -19,7 +19,10 @@ const RECENTS_PREVIEW_COUNT = 5;
 
 export function SidebarRecentsSection({ onChatPress }: { onChatPress?: () => void }) {
   const { t } = useTranslation();
-  const { workspaceEntriesByKey } = useSidebarListModel();
+  // The entries store, not `workspaceEntriesByKey`: project grouping keeps that map empty so
+  // status churn does not rebuild the project list, but Recents needs every workspace's name.
+  const { entriesStore } = useSidebarListModel();
+  const workspaceEntriesByKey = useSidebarEntriesMap(entriesStore);
   const selectRecents = useMemo(createRecentConversationsSelector, []);
   const select = useCallback(
     (state: ReturnType<typeof useSessionStore.getState>) =>
