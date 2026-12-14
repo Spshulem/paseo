@@ -1,0 +1,5 @@
+{
+  "id": "auto-resume",
+  "name": "Auto-resume",
+  "requirements": { "paseo": ">=0.15.4 || >=0.16.0-beta.1" }
+}
