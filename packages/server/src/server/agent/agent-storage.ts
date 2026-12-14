@@ -10,6 +10,7 @@ import {
   AgentMetricSchema,
   AgentOptionControlSchema,
   AgentStatusSchema,
+  AgentTimelineItemPayloadSchema,
 } from "../messages.js";
 import { toStoredAgentRecord } from "./agent-projections.js";
 import type { ManagedAgent } from "./agent-manager.js";
@@ -55,6 +56,17 @@ const PERSISTENCE_HANDLE_OBJECT_SCHEMA = z.object({
 
 const PERSISTENCE_HANDLE_SCHEMA = PERSISTENCE_HANDLE_OBJECT_SCHEMA.nullable().optional();
 
+// COMPAT(fork-provider-switch): see RAW_STORED_AGENT_SCHEMA. Remove after 2027-06-13.
+const FORK_SWITCHED_TIMELINE_SCHEMA = z.object({
+  rows: z.array(
+    z.object({
+      timestamp: z.string(),
+      item: AgentTimelineItemPayloadSchema,
+    }),
+  ),
+});
+export type ForkSwitchedTimelineRow = z.infer<typeof FORK_SWITCHED_TIMELINE_SCHEMA>["rows"][number];
+
 const RAW_STORED_AGENT_SCHEMA = z.object({
   id: z.string(),
   provider: z.string(),
@@ -87,6 +99,15 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   features: z.array(AgentFeatureSchema).optional(),
   persistence: PERSISTENCE_HANDLE_SCHEMA,
   previousSessions: z.array(PERSISTENCE_HANDLE_OBJECT_SCHEMA).optional(),
+  // COMPAT(fork-provider-switch): written by the Groups fork before it adopted upstream's provider
+  // switch (fork 0.18.0-beta.2). Read-only; `suspendedProviderSessions` folds into `previousSessions`
+  // and `pendingProviderHandoff` is delivered with the next prompt. Remove after 2027-06-13.
+  suspendedProviderSessions: z
+    .array(
+      z.object({ provider: z.string(), persistence: PERSISTENCE_HANDLE_OBJECT_SCHEMA.nullable() }),
+    )
+    .optional(),
+  pendingProviderHandoff: z.string().nullable().optional(),
   sessionMetrics: z.array(AgentMetricSchema).optional(),
   lastError: z.string().nullable().optional(),
   requiresAttention: z.boolean().optional(),
@@ -113,7 +134,10 @@ type RawStoredAgentRecord = z.infer<typeof RAW_STORED_AGENT_SCHEMA>;
 type RawStoredAgentConfig = NonNullable<RawStoredAgentRecord["config"]>;
 
 /** Records carry `providerOptions` and `controls` only; legacy fields are folded when read. */
-export type StoredAgentRecord = Omit<RawStoredAgentRecord, "config" | "features"> & {
+export type StoredAgentRecord = Omit<
+  RawStoredAgentRecord,
+  "config" | "features" | "suspendedProviderSessions"
+> & {
   config?: Omit<RawStoredAgentConfig, "featureValues"> | null;
 };
 
@@ -128,12 +152,39 @@ function foldDaemonOwnedToolPolicy(record: RawStoredAgentRecord): RawStoredAgent
   };
 }
 
+// COMPAT(fork-provider-switch): the fork kept the outgoing provider's native session here;
+// upstream keeps it in `previousSessions`, which lets a later switch back resume it.
+function foldForkSuspendedSessions(
+  previous: StoredPersistenceHandle[] | undefined,
+  suspended: { persistence: StoredPersistenceHandle | null }[] | undefined,
+): StoredPersistenceHandle[] | undefined {
+  const merged = [...(previous ?? [])];
+  for (const entry of suspended ?? []) {
+    const handle = entry.persistence;
+    if (
+      handle &&
+      !merged.some(
+        (known) => known.provider === handle.provider && known.sessionId === handle.sessionId,
+      )
+    ) {
+      merged.push(handle);
+    }
+  }
+  return merged.length > 0 ? merged : undefined;
+}
+
 // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01.
 function foldLegacyRecordFields(record: RawStoredAgentRecord): StoredAgentRecord {
-  const { features, config: _config, controls, ...rest } = record;
+  const { features, config: _config, controls, suspendedProviderSessions, ...rest } = record;
   const config = foldDaemonOwnedToolPolicy(record);
+  // COMPAT(fork-provider-switch): see RAW_STORED_AGENT_SCHEMA.
+  const previousSessions = foldForkSuspendedSessions(
+    rest.previousSessions,
+    suspendedProviderSessions,
+  );
   return {
     ...rest,
+    ...(previousSessions ? { previousSessions } : {}),
     ...(config ? { config: foldFeatureValues(config) } : { config }),
     ...((controls ?? features) ? { controls: controls ?? controlsFromFeatures(features) } : {}),
   };
@@ -208,6 +259,10 @@ function mergeStoredAgentSnapshot(
     : existing?.previousSessions;
   if (previousSessions && previousSessions.length > 0) {
     record.previousSessions = previousSessions;
+  }
+  // COMPAT(fork-provider-switch): keep an undelivered fork handoff until a prompt consumes it.
+  if (existing?.pendingProviderHandoff) {
+    record.pendingProviderHandoff = existing.pendingProviderHandoff;
   }
   record.resumeOnStartup =
     Boolean(existing?.resumeOnStartup) && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
@@ -557,6 +612,34 @@ export class AgentStorage {
         options,
       }),
     );
+  }
+
+  // COMPAT(fork-provider-switch): the fork stored a chat's pre-switch timeline beside the agent
+  // records. Returns null when this chat was never switched by the fork.
+  async readForkSwitchedTimeline(agentId: string): Promise<ForkSwitchedTimelineRow[] | null> {
+    const file = path.join(
+      this.baseDir,
+      "..",
+      "switched-timelines",
+      `${encodeURIComponent(agentId)}.json`,
+    );
+    let text: string;
+    try {
+      text = await fs.readFile(file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+    return FORK_SWITCHED_TIMELINE_SCHEMA.parse(JSON.parse(text)).rows;
+  }
+
+  // COMPAT(fork-provider-switch): a fork handoff is delivered once, with the next prompt.
+  async clearForkPendingHandoff(agentId: string): Promise<void> {
+    await this.load();
+    await this.waitForPendingWrite(agentId);
+    const record = await this.get(agentId);
+    if (!record?.pendingProviderHandoff) return;
+    await this.upsert({ ...record, pendingProviderHandoff: null });
   }
 
   async setTitle(agentId: string, title: string): Promise<void> {

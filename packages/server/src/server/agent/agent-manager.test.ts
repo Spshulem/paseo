@@ -7,7 +7,14 @@ import {
 } from "./agent-messages/index.js";
 import { expect, test, vi, onTestFinished } from "vitest";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  promises as fs,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -20467,4 +20474,94 @@ test("exposes supportsActiveTurnSteering matching AgentManager.canSteer for stee
     await storage.flush();
     rmSync(workdir, { recursive: true, force: true });
   }
+});
+
+// COMPAT(fork-provider-switch): a chat the Groups fork switched keeps its earlier transcript and
+// any undelivered handoff when this daemon opens it.
+test("opens a chat the fork switched with its saved transcript and delivers its pending handoff", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-fork-switch-"));
+  onTestFinished(() => rmSync(workdir, { recursive: true, force: true }));
+  const storage = new AgentStorage(join(workdir, "agents"), logger);
+  const agentId = "00000000-0000-4000-8000-0000000000f1";
+  await fs.mkdir(join(workdir, "agents", "repo"), { recursive: true });
+  await fs.writeFile(
+    join(workdir, "agents", "repo", `${agentId}.json`),
+    JSON.stringify({
+      id: agentId,
+      provider: "codex",
+      cwd: workdir,
+      createdAt: "2026-11-20T00:00:00.000Z",
+      updatedAt: "2026-11-21T00:00:00.000Z",
+      lastStatus: "closed",
+      persistence: { provider: "codex", sessionId: "codex-session", nativeHandle: "codex-session" },
+      suspendedProviderSessions: [
+        { provider: "claude", persistence: { provider: "claude", sessionId: "claude-session" } },
+      ],
+      pendingProviderHandoff: '{"role":"user","text":"earlier question"}',
+    }),
+  );
+  await fs.mkdir(join(workdir, "switched-timelines"), { recursive: true });
+  await fs.writeFile(
+    join(workdir, "switched-timelines", `${agentId}.json`),
+    JSON.stringify({
+      epoch: "old",
+      nextSeq: 3,
+      rows: [
+        {
+          seq: 1,
+          timestamp: "2026-11-20T00:00:00.000Z",
+          item: { type: "user_message", text: "earlier question", messageId: "m1" },
+        },
+        {
+          seq: 2,
+          timestamp: "2026-11-20T00:00:01.000Z",
+          item: { type: "assistant_message", text: "earlier answer" },
+        },
+      ],
+    }),
+  );
+  const prompts: unknown[] = [];
+  class CapturingSession extends TestAgentSession {
+    override async startTurn(prompt?: unknown): Promise<{ turnId: string }> {
+      prompts.push(prompt);
+      return super.startTurn();
+    }
+  }
+  class ForkClient extends TestAgentClient {
+    override async resumeSession(
+      handle: AgentPersistenceHandle,
+      overrides?: Partial<AgentSessionConfig>,
+    ): Promise<AgentSession> {
+      return new CapturingSession({
+        ...(handle.metadata as Partial<AgentSessionConfig>),
+        ...overrides,
+        provider: "codex",
+        cwd: workdir,
+      });
+    }
+  }
+  const manager = new AgentManager({
+    clients: { codex: new ForkClient("codex") },
+    registry: storage,
+    logger,
+  });
+  const record = (await storage.get(agentId))!;
+  expect(record.previousSessions).toEqual([{ provider: "claude", sessionId: "claude-session" }]);
+  await manager.resumeAgentFromPersistence(
+    record.persistence as AgentPersistenceHandle,
+    { cwd: workdir },
+    agentId,
+  );
+  expect((await manager.getTimeline(agentId)).map((item) => item.type)).toEqual([
+    "user_message",
+    "assistant_message",
+  ]);
+
+  for await (const _event of manager.streamAgent(agentId, "next question")) {
+    // Drain the turn.
+  }
+  expect(String(prompts[0])).toContain("earlier question");
+  expect(String(prompts[0])).toContain("next question");
+  expect((await storage.get(agentId))?.pendingProviderHandoff).toBeNull();
+  await manager.closeAgent(agentId);
 });

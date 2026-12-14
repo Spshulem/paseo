@@ -156,6 +156,72 @@ describe("AgentStorage", () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  // COMPAT(fork-provider-switch): records the Groups fork wrote before adopting upstream's switch.
+  const forkRecord = {
+    id: "11111111-1111-4111-8111-111111111111",
+    provider: "codex",
+    cwd: "/work/repo",
+    createdAt: "2026-11-20T00:00:00.000Z",
+    updatedAt: "2026-11-21T00:00:00.000Z",
+    title: "Switched chat",
+    lastStatus: "closed",
+    persistence: { provider: "codex", sessionId: "codex-session" },
+    suspendedProviderSessions: [
+      {
+        provider: "claude",
+        persistence: { provider: "claude", sessionId: "claude-session" },
+        config: { model: "sonnet" },
+        checkpoint: { epoch: "e", seq: 4 },
+      },
+      { provider: "antigravity", persistence: null },
+    ],
+    pendingProviderHandoff: '{"role":"user","text":"earlier"}',
+  };
+
+  test("folds a fork record's suspended sessions into previousSessions and keeps the pending handoff", async () => {
+    await fs.mkdir(path.join(storagePath, "repo"), { recursive: true });
+    await fs.writeFile(
+      path.join(storagePath, "repo", `${forkRecord.id}.json`),
+      JSON.stringify(forkRecord),
+    );
+    const reloaded = new AgentStorage(storagePath, logger);
+    const record = await reloaded.get(forkRecord.id);
+    expect(record?.persistence).toEqual({ provider: "codex", sessionId: "codex-session" });
+    expect(record?.previousSessions).toEqual([{ provider: "claude", sessionId: "claude-session" }]);
+    expect(record?.pendingProviderHandoff).toBe('{"role":"user","text":"earlier"}');
+    expect(record).not.toHaveProperty("suspendedProviderSessions");
+
+    await reloaded.clearForkPendingHandoff(forkRecord.id);
+    expect((await reloaded.get(forkRecord.id))?.pendingProviderHandoff).toBeNull();
+  });
+
+  test("reads a fork-switched chat's transcript saved beside the agent records", async () => {
+    expect(await storage.readForkSwitchedTimeline(forkRecord.id)).toBeNull();
+    const dir = path.join(storagePath, "..", "switched-timelines");
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(
+      path.join(dir, `${forkRecord.id}.json`),
+      JSON.stringify({
+        epoch: "e",
+        nextSeq: 3,
+        rows: [
+          {
+            seq: 1,
+            timestamp: "2026-11-20T00:00:00.000Z",
+            item: { type: "user_message", text: "hello", messageId: "m1" },
+          },
+          {
+            seq: 2,
+            timestamp: "2026-11-20T00:00:01.000Z",
+            item: { type: "assistant_message", text: "hi" },
+          },
+        ],
+      }),
+    );
+    const rows = await storage.readForkSwitchedTimeline(forkRecord.id);
+    expect(rows?.map((row) => row.item.type)).toEqual(["user_message", "assistant_message"]);
+  });
+
   test("preserves records after saving and reloading a directory with different capitalization", async () => {
     const cwd = path.join(tmpDir, "Work");
     const alternateCwd = path.join(tmpDir, "work");
