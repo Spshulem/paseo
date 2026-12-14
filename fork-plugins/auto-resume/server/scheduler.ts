@@ -81,7 +81,18 @@ export interface SchedulerPort {
   // Provider switching is optional: without both methods fallback stays off.
   // Resolves to null when the host can switch providers, else the reason it cannot.
   fallbackSupport?(): Promise<string | null>;
-  switchProvider?(agentId: string, provider: string, model: string): Promise<void>;
+  // `continuation` asks a host whose switch always starts a turn to carry the resume prompt in
+  // that turn; it resolves `continued: true` when it did. `messageId` makes a retry idempotent.
+  switchProvider?(
+    agentId: string,
+    provider: string,
+    model: string,
+    options: { continuation: boolean; messageId: string },
+  ): Promise<{ continued: boolean } | void>;
+  // True when a switch cannot be silent (the host starts a turn with it). Valid after
+  // `fallbackSupport` resolved. Such a host cannot move a finished chat back to its home provider
+  // without sending it a message, so switching back stays off.
+  switchStartsTurn?(): boolean;
 }
 export interface Failure {
   agentId: string;
@@ -207,6 +218,7 @@ export class Scheduler {
       fallback: {
         config: this.state.fallback,
         supported: reason === null,
+        restores: reason === null && !this.port.switchStartsTurn?.(),
         reason,
         error: this.fallbackError,
         chats: this.state.fallbackChats.map((c) =>
@@ -265,10 +277,20 @@ export class Scheduler {
 
   // Switch and confirm. A timed-out request may still have applied, so look at the chat before
   // calling it a failure. Returns what the chat actually runs now, or null.
-  private async performSwitch(agentId: string, provider: string, model: string) {
+  private async performSwitch(
+    agentId: string,
+    provider: string,
+    model: string,
+    continuation: boolean,
+  ) {
     let failure: string | null = null;
+    let continued = false;
     try {
-      await this.port.switchProvider!(agentId, provider, model);
+      const switched = await this.port.switchProvider!(agentId, provider, model, {
+        continuation,
+        messageId: `auto-resume:switch:${randomUUID()}`,
+      });
+      continued = !!switched && switched.continued;
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
     }
@@ -287,7 +309,7 @@ export class Scheduler {
       return null;
     }
     this.fallbackError = null;
-    return { provider, model: after?.model ?? model };
+    return { provider, model: after?.model ?? model, continued: continued && failure === null };
   }
 
   setFallback(input: {
@@ -386,15 +408,20 @@ export class Scheduler {
             : "No reset time supplied. Retrying with increasing delays.",
       };
       if (moved) {
-        // The chat already sits on the new provider; send the continuation on the next tick.
-        // The saved error belongs to the old provider, so it is not shown as this chat's own.
+        // The chat already sits on the new provider; send the continuation on the next tick,
+        // unless the host's switch already started a turn with it. The saved error belongs to
+        // the old provider, so it is not shown as this chat's own.
+        const note = `Switched from ${snapshot.provider} to ${moved.provider} (${moved.reason.replace("_", " ")}).`;
         Object.assign(record, {
           provider: moved.provider,
-          attempts: 0,
+          attempts: moved.continued ? 1 : 0,
           timing: "backoff",
           switched: true,
+          state: moved.continued ? "resuming" : "waiting",
           nextAt: this.now(),
-          note: `Switched from ${snapshot.provider} to ${moved.provider} (${moved.reason.replace("_", " ")}). Sending the continuation next.`,
+          note: moved.continued
+            ? `${note} Continuation sent. Waiting for this turn to finish.`
+            : `${note} Sending the continuation next.`,
           fallback: moved.state,
         });
       }
@@ -443,7 +470,7 @@ export class Scheduler {
       unsupported = "Could not check whether this host can switch providers.";
     }
     if (unsupported !== null || this.stopped) return null;
-    const result = await this.performSwitch(agentId, target.provider, target.model);
+    const result = await this.performSwitch(agentId, target.provider, target.model, true);
     if (!result) return null;
     const own = {
       provider: snapshot.provider,
@@ -454,7 +481,7 @@ export class Scheduler {
       agentId,
       title: snapshot.title,
       home,
-      current: result,
+      current: { provider: result.provider, model: result.model },
       switchedAt: this.now(),
       reason: plan.reason,
       retryAfter: 0,
@@ -464,6 +491,7 @@ export class Scheduler {
     this.state.streaks = this.state.streaks.filter((s) => s.agentId !== agentId);
     return {
       provider: result.provider,
+      continued: result.continued,
       reason: plan.reason,
       state: {
         home: home.provider,
@@ -512,12 +540,12 @@ export class Scheduler {
           supported = false;
         }
       }
-      if (!supported) return;
+      if (!supported || this.port.switchStartsTurn?.()) return;
       // Re-read after the slow capability check so new activity wins.
       const latest = await this.port.snapshot(chat.agentId);
       if (this.stopped || !latest || !(latest.settled ?? latest.eligible)) continue;
       if (!this.sameAsPlugin(chat.current, latest)) continue;
-      const result = await this.performSwitch(chat.agentId, target.provider, target.model);
+      const result = await this.performSwitch(chat.agentId, target.provider, target.model, false);
       if (!result) {
         chat.retryAfter = this.now() + SWITCH_RETRY_MS;
         await this.save();

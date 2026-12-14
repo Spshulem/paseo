@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Scheduler, type Snapshot } from "./scheduler";
+import { chooseSwitch } from "./switching";
 
 const MODELS: Record<string, string> = {
   codex: "gpt-6.3-astra",
@@ -13,7 +14,7 @@ const MODELS: Record<string, string> = {
 
 // `switching` extends the fake port with provider switching. Pass a string to make the host
 // report that it cannot switch.
-async function fixture(switching: boolean | string = false) {
+async function fixture(switching: boolean | string | "turn" = false) {
   const directory = await mkdtemp(join(tmpdir(), "paseo-cooldown-"));
   let now = Date.UTC(2026, 10, 16);
   const snapshots = new Map<string, Snapshot>();
@@ -32,13 +33,28 @@ async function fixture(switching: boolean | string = false) {
     publish: async () => {},
     ...(switching
       ? {
-          fallbackSupport: async () => (typeof switching === "string" ? switching : null),
+          fallbackSupport: async () =>
+            typeof switching === "string" && switching !== "turn" ? switching : null,
           // Like the daemon: the chat is left idle on the new provider.
-          switchProvider: async (id: string, provider: string, model: string) => {
+          switchProvider: async (
+            id: string,
+            provider: string,
+            model: string,
+            options: { continuation: boolean; messageId: string },
+          ) => {
             const snapshot = snapshots.get(id)!;
+            if (switching === "turn" && !options.continuation) throw new Error("needs a message");
             switches.push(`${id}:${provider}`);
-            Object.assign(snapshot, { provider, model, eligible: false, settled: true });
+            // An upstream-style host starts a turn with the switch; the chat is running.
+            Object.assign(snapshot, {
+              provider,
+              model,
+              eligible: false,
+              settled: switching !== "turn",
+            });
+            return { continued: switching === "turn" };
           },
+          switchStartsTurn: () => switching === "turn",
         }
       : {}),
   };
@@ -521,4 +537,65 @@ test("saved version 1 schedules without fallback settings load with the defaults
   } finally {
     await f.close();
   }
+});
+
+test("a host whose switch starts a turn carries the continuation and sends no second one", async () => {
+  const f = await fixture("turn");
+  try {
+    await f.fail("a", QUOTA, "codex");
+    assert.deepEqual(f.switches, ["a:claude"]);
+    const status = await f.scheduler.status();
+    assert.equal(status.fallback.supported, true);
+    assert.equal(status.fallback.restores, false);
+    assert.equal(status.retries[0].state, "resuming");
+    assert.equal(status.retries[0].provider, "claude");
+    await f.scheduler.tick();
+    assert.deepEqual(f.sent, []);
+    await f.scheduler.activity("a", "completed");
+    assert.equal((await f.scheduler.status()).retries[0].state, "completed");
+  } finally {
+    await f.close();
+  }
+});
+
+test("a host whose switch starts a turn never moves a finished chat back on its own", async () => {
+  const f = await fixture("turn");
+  try {
+    await f.fail("a", QUOTA, "codex");
+    await f.scheduler.activity("a", "completed");
+    f.snapshots.get("a")!.settled = true;
+    f.advance(24 * 60 * 60_000);
+    await f.scheduler.tick();
+    assert.deepEqual(f.switches, ["a:claude"]);
+    assert.equal((await f.scheduler.status()).fallback.chats.length, 1);
+  } finally {
+    await f.close();
+  }
+});
+
+test("a silent-switch host reports that it restores chats", async () => {
+  const f = await fixture(true);
+  try {
+    assert.equal((await f.scheduler.status()).fallback.restores, true);
+  } finally {
+    await f.close();
+  }
+});
+
+test("chooseSwitch picks upstream, fork, or reports why not", () => {
+  const upstream = { switchAgentProvider() {}, setAgentModel() {} };
+  const fork = { setAgentModel(_a: string, _m: string | null, switchToProvider?: string) {} };
+  assert.deepEqual(chooseSwitch({ providerSwitching: true, agentProviderSwitch: true }, upstream), {
+    kind: "upstream",
+  });
+  assert.deepEqual(chooseSwitch({ agentProviderSwitch: true }, fork), { kind: "fork" });
+  const old = { setAgentModel(_a: string, _m: string | null) {} };
+  for (const result of [
+    chooseSwitch({ agentProviderSwitch: true }, old),
+    chooseSwitch({ providerSwitching: true }, old),
+    chooseSwitch({}, fork),
+    chooseSwitch(undefined, upstream),
+    chooseSwitch({ providerSwitching: false, agentProviderSwitch: false }, fork),
+  ])
+    assert.ok("unsupported" in result && result.unsupported.length > 0);
 });

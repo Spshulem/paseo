@@ -3,6 +3,10 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import type { Snapshot } from "./scheduler";
+import { chooseSwitch, type SwitchKind } from "./switching";
+
+const CONTINUATION =
+  "The previous turn stopped because of a temporary provider capacity or usage limit. Resume the unfinished work from the saved conversation. Check what already completed before repeating any action; do not repeat completed external actions.";
 
 const configSchema = z.object({
   target: z.string().min(1),
@@ -47,23 +51,14 @@ export function connection(configPath: string) {
       throw new Error("Auto-resume host identity mismatch");
     return api;
   }
-  // Null when this host can switch a chat's provider. The daemon advertises the feature, and
-  // the installed SDK must carry the third `setAgentModel` argument: an older SDK silently drops
-  // it and would change the model on the same provider instead of switching.
+  // Null when this host can switch a chat's provider; see chooseSwitch for the two paths.
+  let kind: SwitchKind | null = null;
   async function fallbackSupport(): Promise<string | null> {
     await connected();
     const { client } = await session!;
-    const features: unknown = client.getLastServerInfoMessage()?.features;
-    const advertised =
-      typeof features === "object" &&
-      features !== null &&
-      "agentProviderSwitch" in features &&
-      features.agentProviderSwitch === true;
-    if (!advertised)
-      return "This Paseo host does not support switching a chat's provider (needs 0.18 or newer).";
-    if (!String(client.setAgentModel).includes("switchToProvider"))
-      return "The Paseo SDK in this plugin's sdkRoot is too old to switch providers. Point sdkRoot at a 0.18 or newer install.";
-    return null;
+    const choice = chooseSwitch(client.getLastServerInfoMessage()?.features, client);
+    kind = "kind" in choice ? choice.kind : null;
+    return "unsupported" in choice ? choice.unsupported : null;
   }
   return {
     check: connected,
@@ -100,24 +95,46 @@ export function connection(configPath: string) {
       };
     },
     fallbackSupport,
-    async switchProvider(agentId: string, provider: string, model: string) {
+    switchStartsTurn: () => kind === "upstream",
+    async switchProvider(
+      agentId: string,
+      provider: string,
+      model: string,
+      options: { continuation: boolean; messageId: string },
+    ) {
       const reason = await fallbackSupport();
       if (reason) throw new Error(reason);
       const { client } = await session!;
-      // The bundled types are older than the runtime SDK, so type the call narrowly.
+      // The bundled types differ from the runtime SDK, so type the calls narrowly.
+      if (kind === "upstream") {
+        if (!options.continuation)
+          throw new Error(
+            "This host cannot switch a chat's provider without sending it a message.",
+          );
+        // The host starts a turn with the prompt, so the resume prompt goes in it.
+        const switching = client as unknown as {
+          switchAgentProvider(
+            agentId: string,
+            options: { provider: string; model: string; text: string; messageId: string },
+          ): Promise<unknown>;
+        };
+        await switching.switchAgentProvider(agentId, {
+          provider,
+          model,
+          text: CONTINUATION,
+          messageId: options.messageId,
+        });
+        return { continued: true };
+      }
       const switching = client as unknown as {
         setAgentModel(agentId: string, model: string | null, provider: string): Promise<void>;
       };
       await switching.setAgentModel(agentId, model, provider);
+      return { continued: false };
     },
     async send(agentId: string, messageId: string) {
       const api = await connected();
-      await api.agents
-        .ref(agentId)
-        .send(
-          "The previous turn stopped because of a temporary provider capacity or usage limit. Resume the unfinished work from the saved conversation. Check what already completed before repeating any action; do not repeat completed external actions.",
-          { messageId, activeTurnBehavior: "steer" },
-        );
+      await api.agents.ref(agentId).send(CONTINUATION, { messageId, activeTurnBehavior: "steer" });
     },
     async close() {
       if (!session) return;

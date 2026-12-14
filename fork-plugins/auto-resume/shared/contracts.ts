@@ -71,6 +71,8 @@ export const status = defineRpc({
       .object({
         config: fallbackConfig,
         supported: z.boolean(),
+        // Optional: a server before dual-host switching does not send it.
+        restores: z.boolean().optional(),
         reason: z.string().nullable(),
         error: z.string().nullable(),
         chats: z.array(fallbackChat),
