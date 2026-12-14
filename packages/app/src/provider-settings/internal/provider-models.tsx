@@ -214,7 +214,7 @@ export function ProviderModels({
               value={query}
               onChangeText={setQuery}
               placeholder={t("settings.providers.models.searchPlaceholder")}
-              clearAccessibilityLabel={t("providerCatalog.clearSearch")}
+              clearAccessibilityLabel={t("sessions.actions.clearSearch")}
               fullWidth
               testID="provider-settings-search"
             />

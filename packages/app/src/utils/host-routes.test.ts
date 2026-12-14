@@ -6,6 +6,7 @@ import {
   buildHostWorkspaceRoute,
   buildNewWorkspaceRoute,
   resolveKnownHostRoute,
+  buildSessionsRoute,
   buildProjectSettingsRoute,
   buildProjectsSettingsRoute,
   decodeFilePathFromPathSegment,
@@ -209,6 +210,10 @@ describe("provider settings routes", () => {
 });
 
 describe("global routes", () => {
+  it("buildSessionsRoute returns the all-host Sessions route", () => {
+    expect(buildSessionsRoute()).toBe("/sessions");
+  });
+
   it("buildNewWorkspaceRoute returns the all-host New Workspace route", () => {
     expect(buildNewWorkspaceRoute()).toBe("/new");
   });
