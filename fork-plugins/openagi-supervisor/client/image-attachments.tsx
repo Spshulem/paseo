@@ -3,12 +3,7 @@ import { Image, Pressable, Text, View } from "react-native";
 import type { ImageAttachment } from "../shared/contracts";
 import type { Styles } from "./ui";
 
-const ALLOWED_MIMES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-]);
+const ALLOWED_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 

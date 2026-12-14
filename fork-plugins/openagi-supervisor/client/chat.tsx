@@ -180,11 +180,7 @@ function MessageRow({
       {Boolean(item.pendingAction && !item.pendingAction.executed) && (
         <View style={styles.row}>
           <Button
-            label={
-              approvePending
-                ? "Sending…"
-                : `✓ Approve & Send (${item.pendingAction!.label})`
-            }
+            label={approvePending ? "Sending…" : `✓ Approve & Send (${item.pendingAction!.label})`}
             variant="primary"
             disabled={approvePending}
             onPress={() => onApproveAction(item.pendingAction!.id)}
@@ -194,10 +190,9 @@ function MessageRow({
       )}
       {Boolean(item.sessionLinks?.length) && (
         <View style={styles.row}>
-          {item.sessionLinks!
-            .filter(
-              (lnk): lnk is NonNullable<typeof lnk> =>
-                Boolean(lnk?.serverId && lnk.agentId && navigation),
+          {item
+            .sessionLinks!.filter((lnk): lnk is NonNullable<typeof lnk> =>
+              Boolean(lnk?.serverId && lnk.agentId && navigation),
             )
             .map((lnk, idx) => (
               <Button
@@ -495,7 +490,15 @@ export function Chat({
     return () => {
       active = false;
     };
-  }, [isStreamingTurn, activeTurnId, currentChannel, effectiveDelivery?.id, getDelivery, refetch, refetchDelivery]);
+  }, [
+    isStreamingTurn,
+    activeTurnId,
+    currentChannel,
+    effectiveDelivery?.id,
+    getDelivery,
+    refetch,
+    refetchDelivery,
+  ]);
 
   const messages = useMemo(() => {
     if (!chat.data) return EMPTY;
@@ -552,8 +555,7 @@ export function Chat({
     ? displayMessages.findIndex((m) => m.id === effectiveDelivery.id)
     : -1;
   const answeredAfterFailure =
-    failedIdx >= 0 &&
-    displayMessages.slice(failedIdx + 1).some((m) => m.role === "assistant");
+    failedIdx >= 0 && displayMessages.slice(failedIdx + 1).some((m) => m.role === "assistant");
   const failedError =
     !pending &&
     (effectiveDelivery?.state === "failed" || effectiveDelivery?.state === "uncertain") &&
@@ -722,9 +724,7 @@ export function Chat({
   const onRetryFailed = useCallback(() => {
     if (!effectiveDelivery?.id) return;
     const retryText =
-      effectiveDelivery.userText ||
-      (failedIdx >= 0 ? displayMessages[failedIdx]?.text : "") ||
-      "";
+      effectiveDelivery.userText || (failedIdx >= 0 ? displayMessages[failedIdx]?.text : "") || "";
     if (!retryText.trim()) return;
     retryMessage(effectiveDelivery.id, retryText);
   }, [effectiveDelivery, failedIdx, displayMessages, retryMessage]);
@@ -762,284 +762,281 @@ export function Chat({
           onScroll={handleScroll}
           scrollEventThrottle={64}
         >
-        {topSlot}
+          {topSlot}
 
-        {activeTab === "chat" ? (
-          <>
-            <Failure message={failure} retry={retry} styles={styles} />
+          {activeTab === "chat" ? (
+            <>
+              <Failure message={failure} retry={retry} styles={styles} />
 
-            {!displayMessages.length && !chat.isError && (
-              <View style={styles.card}>
-                <Text style={styles.headline}>
-                  {chat.isPending
-                    ? "Loading supervisor conversation…"
-                    : "Your coding agents, one thread"}
-                </Text>
-                <Text style={styles.muted}>
-                  Ask about any workspace or PR, inspect status without launching extra sessions, or
-                  tell Supervisor what to coordinate next.
-                </Text>
-                {!chat.isPending && (
-                  <View style={styles.row}>
-                    {STARTERS.map((prompt) => (
-                      <Button
-                        key={prompt}
-                        label={prompt.replace(/: $/, "")}
-                        onPress={() => {
-                          setDraft(prompt);
-                          inputRef.current?.focus();
-                        }}
-                        styles={styles}
-                      />
-                    ))}
-                  </View>
-                )}
-              </View>
-            )}
+              {!displayMessages.length && !chat.isError && (
+                <View style={styles.card}>
+                  <Text style={styles.headline}>
+                    {chat.isPending
+                      ? "Loading supervisor conversation…"
+                      : "Your coding agents, one thread"}
+                  </Text>
+                  <Text style={styles.muted}>
+                    Ask about any workspace or PR, inspect status without launching extra sessions,
+                    or tell Supervisor what to coordinate next.
+                  </Text>
+                  {!chat.isPending && (
+                    <View style={styles.row}>
+                      {STARTERS.map((prompt) => (
+                        <Button
+                          key={prompt}
+                          label={prompt.replace(/: $/, "")}
+                          onPress={() => {
+                            setDraft(prompt);
+                            inputRef.current?.focus();
+                          }}
+                          styles={styles}
+                        />
+                      ))}
+                    </View>
+                  )}
+                </View>
+              )}
 
-            {chat.hasNextPage && (
-              <View style={styles.row}>
-                <Button
-                  label="Load earlier messages"
-                  onPress={older}
-                  styles={styles}
-                  disabled={chat.isFetchingNextPage}
-                />
-              </View>
-            )}
+              {chat.hasNextPage && (
+                <View style={styles.row}>
+                  <Button
+                    label="Load earlier messages"
+                    onPress={older}
+                    styles={styles}
+                    disabled={chat.isFetchingNextPage}
+                  />
+                </View>
+              )}
 
-            {displayMessages.map((item) => (
-              <MessageRow
-                key={item.id}
-                item={item}
-                styles={styles}
-                showChannelTag
-                approvePending={approveMutation.isPending}
-                onApproveAction={(id) => approveMutation.mutate(id)}
-                navigation={navigation}
-              />
-            ))}
-
-            <LiveTurnStatusRow
-              pending={pending}
-              elapsedSec={elapsedSec}
-              stage={effectiveDelivery?.stage}
-              steps={effectiveDelivery?.steps ?? EMPTY_STEPS}
-              streamingText={effectiveDelivery?.streamingText}
-              model={effectiveDelivery?.model || currentModelLabel}
-              failedError={failedError}
-              onRetryFailed={onRetryFailed}
-              onDismissFailed={onDismissFailed}
-              trailingUnanswered={trailingUnanswered}
-              onRetryTrailing={onRetryTrailing}
-              styles={styles}
-            />
-          </>
-        ) : (
-          tabContentSlot
-        )}
-      </ScrollView>
-
-      {showInlineDrawer && (
-        <View style={styles.inlineChatDrawer}>
-          <View style={styles.inlineChatHeader}>
-            <Text style={styles.caption}>
-              💬 {activeProjectTarget ? `#${activeProjectTarget.name}` : "#general"} supervisor chat (
-              {displayMessages.length})
-            </Text>
-            <View style={styles.row}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onOpenChatTab}
-              >
-                <Text style={styles.caption}>Full chat ↗</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setDrawerExpanded(false);
-                  setDrawerManualOpen(false);
-                }}
-              >
-                <Text style={styles.caption}>Minimize</Text>
-              </Pressable>
-            </View>
-          </View>
-          <ScrollView
-            ref={drawerScrollRef}
-            style={styles.inlineChatScroll}
-            contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 }}
-            keyboardShouldPersistTaps="handled"
-          >
-            {displayMessages.length === 0 && !pending ? (
-              <Text style={styles.caption}>
-                No messages in {activeProjectTarget ? `#${activeProjectTarget.name}` : "#general"} yet —
-                ask Supervisor anything about this project right here.
-              </Text>
-            ) : (
-              displayMessages.map((item) => (
+              {displayMessages.map((item) => (
                 <MessageRow
                   key={item.id}
                   item={item}
                   styles={styles}
-                  showChannelTag={false}
+                  showChannelTag
                   approvePending={approveMutation.isPending}
                   onApproveAction={(id) => approveMutation.mutate(id)}
                   navigation={navigation}
                 />
-              ))
-            )}
-            <LiveTurnStatusRow
-              pending={pending}
-              elapsedSec={elapsedSec}
-              stage={effectiveDelivery?.stage}
-              steps={effectiveDelivery?.steps ?? EMPTY_STEPS}
-              streamingText={effectiveDelivery?.streamingText}
-              model={effectiveDelivery?.model || currentModelLabel}
-              failedError={failedError}
-              onRetryFailed={onRetryFailed}
-              onDismissFailed={onDismissFailed}
-              trailingUnanswered={trailingUnanswered}
-              onRetryTrailing={onRetryTrailing}
-              styles={styles}
-            />
-          </ScrollView>
-        </View>
-      )}
+              ))}
 
-      <View style={styles.composerDock}>
-        <View style={styles.composerTargetRow}>
-          <Text numberOfLines={1} style={[styles.caption, styles.flexShrinkText]}>
-            Target:{" "}
-            <Text style={{ color: theme.colors.foreground, fontWeight: "700" }}>
-              {activeProjectTarget && activeTab === "themes" ? `#${activeProjectTarget.name}` : "#general"}
-            </Text>
-            {activeProjectTarget && activeTab === "themes"
-              ? " · Answers & coordinates here"
-              : " · Synced (Mac · Paseo · Phone · G2)"}
-          </Text>
-          <View style={styles.row}>
-            <Pressable
-              accessibilityRole="button"
-              style={styles.modelChipBtn}
-              onPress={() => setModelPickerOpen((v) => !v)}
+              <LiveTurnStatusRow
+                pending={pending}
+                elapsedSec={elapsedSec}
+                stage={effectiveDelivery?.stage}
+                steps={effectiveDelivery?.steps ?? EMPTY_STEPS}
+                streamingText={effectiveDelivery?.streamingText}
+                model={effectiveDelivery?.model || currentModelLabel}
+                failedError={failedError}
+                onRetryFailed={onRetryFailed}
+                onDismissFailed={onDismissFailed}
+                trailingUnanswered={trailingUnanswered}
+                onRetryTrailing={onRetryTrailing}
+                styles={styles}
+              />
+            </>
+          ) : (
+            tabContentSlot
+          )}
+        </ScrollView>
+
+        {showInlineDrawer && (
+          <View style={styles.inlineChatDrawer}>
+            <View style={styles.inlineChatHeader}>
+              <Text style={styles.caption}>
+                💬 {activeProjectTarget ? `#${activeProjectTarget.name}` : "#general"} supervisor
+                chat ({displayMessages.length})
+              </Text>
+              <View style={styles.row}>
+                <Pressable accessibilityRole="button" onPress={onOpenChatTab}>
+                  <Text style={styles.caption}>Full chat ↗</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setDrawerExpanded(false);
+                    setDrawerManualOpen(false);
+                  }}
+                >
+                  <Text style={styles.caption}>Minimize</Text>
+                </Pressable>
+              </View>
+            </View>
+            <ScrollView
+              ref={drawerScrollRef}
+              style={styles.inlineChatScroll}
+              contentContainerStyle={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6 }}
+              keyboardShouldPersistTaps="handled"
             >
-              <Text style={styles.modelChipText}>✦ {currentModelLabel} ▾</Text>
-            </Pressable>
-            {activeTab !== "chat" && (
+              {displayMessages.length === 0 && !pending ? (
+                <Text style={styles.caption}>
+                  No messages in {activeProjectTarget ? `#${activeProjectTarget.name}` : "#general"}{" "}
+                  yet — ask Supervisor anything about this project right here.
+                </Text>
+              ) : (
+                displayMessages.map((item) => (
+                  <MessageRow
+                    key={item.id}
+                    item={item}
+                    styles={styles}
+                    showChannelTag={false}
+                    approvePending={approveMutation.isPending}
+                    onApproveAction={(id) => approveMutation.mutate(id)}
+                    navigation={navigation}
+                  />
+                ))
+              )}
+              <LiveTurnStatusRow
+                pending={pending}
+                elapsedSec={elapsedSec}
+                stage={effectiveDelivery?.stage}
+                steps={effectiveDelivery?.steps ?? EMPTY_STEPS}
+                streamingText={effectiveDelivery?.streamingText}
+                model={effectiveDelivery?.model || currentModelLabel}
+                failedError={failedError}
+                onRetryFailed={onRetryFailed}
+                onDismissFailed={onDismissFailed}
+                trailingUnanswered={trailingUnanswered}
+                onRetryTrailing={onRetryTrailing}
+                styles={styles}
+              />
+            </ScrollView>
+          </View>
+        )}
+
+        <View style={styles.composerDock}>
+          <View style={styles.composerTargetRow}>
+            <Text numberOfLines={1} style={[styles.caption, styles.flexShrinkText]}>
+              Target:{" "}
+              <Text style={{ color: theme.colors.foreground, fontWeight: "700" }}>
+                {activeProjectTarget && activeTab === "themes"
+                  ? `#${activeProjectTarget.name}`
+                  : "#general"}
+              </Text>
+              {activeProjectTarget && activeTab === "themes"
+                ? " · Answers & coordinates here"
+                : " · Synced (Mac · Paseo · Phone · G2)"}
+            </Text>
+            <View style={styles.row}>
               <Pressable
                 accessibilityRole="button"
                 style={styles.modelChipBtn}
-                onPress={() => {
-                  setDrawerExpanded((prev) => {
-                    const next = !prev;
-                    setDrawerManualOpen(next);
-                    return next;
-                  });
-                }}
+                onPress={() => setModelPickerOpen((v) => !v)}
               >
-                <Text style={styles.modelChipText}>
-                  {showInlineDrawer ? "▾ Chat" : `▸ Chat (${displayMessages.length})`}
-                </Text>
+                <Text style={styles.modelChipText}>✦ {currentModelLabel} ▾</Text>
               </Pressable>
-            )}
-            <Text style={styles.caption}>
-              {autoApproveEnabled ? "⚡ Auto-Approve: ON" : "Confirm mode"}
-            </Text>
-          </View>
-        </View>
-
-        {modelPickerOpen && (
-          <View style={styles.modelPickerBox}>
-            <Text style={styles.caption}>Supervisor model</Text>
-            <View style={styles.quickChipRow}>
-              {availableModels.map((m) => {
-                const active = m.id === selectedModel;
-                return (
-                  <Pressable
-                    key={m.id}
-                    accessibilityRole="button"
-                    style={active ? styles.modelChipBtnActive : styles.modelChipBtn}
-                    onPress={() => {
-                      onSelectModel(m.id);
-                      setModelPickerOpen(false);
-                    }}
-                  >
-                    <Text style={active ? styles.modelChipTextActive : styles.modelChipText}>
-                      {m.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+              {activeTab !== "chat" && (
+                <Pressable
+                  accessibilityRole="button"
+                  style={styles.modelChipBtn}
+                  onPress={() => {
+                    setDrawerExpanded((prev) => {
+                      const next = !prev;
+                      setDrawerManualOpen(next);
+                      return next;
+                    });
+                  }}
+                >
+                  <Text style={styles.modelChipText}>
+                    {showInlineDrawer ? "▾ Chat" : `▸ Chat (${displayMessages.length})`}
+                  </Text>
+                </Pressable>
+              )}
+              <Text style={styles.caption}>
+                {autoApproveEnabled ? "⚡ Auto-Approve: ON" : "Confirm mode"}
+              </Text>
             </View>
           </View>
-        )}
 
-        {Boolean(minimizedStatusText) && (
-          <Text accessibilityLiveRegion="polite" style={styles.caption}>
-            {minimizedStatusText}
-          </Text>
-        )}
+          {modelPickerOpen && (
+            <View style={styles.modelPickerBox}>
+              <Text style={styles.caption}>Supervisor model</Text>
+              <View style={styles.quickChipRow}>
+                {availableModels.map((m) => {
+                  const active = m.id === selectedModel;
+                  return (
+                    <Pressable
+                      key={m.id}
+                      accessibilityRole="button"
+                      style={active ? styles.modelChipBtnActive : styles.modelChipBtn}
+                      onPress={() => {
+                        onSelectModel(m.id);
+                        setModelPickerOpen(false);
+                      }}
+                    >
+                      <Text style={active ? styles.modelChipTextActive : styles.modelChipText}>
+                        {m.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
 
-        {Boolean(focusedHeadline) && (
-          <View style={styles.between}>
-            <Text numberOfLines={1} style={[styles.caption, styles.flexShrinkText]}>
-              Discussing: {focusedHeadline}
+          {Boolean(minimizedStatusText) && (
+            <Text accessibilityLiveRegion="polite" style={styles.caption}>
+              {minimizedStatusText}
             </Text>
-            <Button label="Clear" variant="ghost" onPress={onClearFocus} styles={styles} />
-          </View>
-        )}
+          )}
 
-        {attachedImages.length > 0 && (
-          <ImageStrip
-            images={attachedImages}
-            onRemove={(idx) =>
-              setAttachedImages((prev) => prev.filter((_, i) => i !== idx))
-            }
-            styles={styles}
-            compact
-          />
-        )}
+          {Boolean(focusedHeadline) && (
+            <View style={styles.between}>
+              <Text numberOfLines={1} style={[styles.caption, styles.flexShrinkText]}>
+                Discussing: {focusedHeadline}
+              </Text>
+              <Button label="Clear" variant="ghost" onPress={onClearFocus} styles={styles} />
+            </View>
+          )}
 
-        <View style={styles.composerRow}>
-          {supportsImagePicker && (
-            <Button
-              label={attachedImages.length > 0 ? `+ Img (${attachedImages.length})` : "+ Image"}
-              variant="secondary"
-              disabled={pending || attachedImages.length >= 4}
-              onPress={() =>
-                openImageFilePicker(handlePickedImages, (errMsg) => toast.error(errMsg))
-              }
+          {attachedImages.length > 0 && (
+            <ImageStrip
+              images={attachedImages}
+              onRemove={(idx) => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
               styles={styles}
+              compact
             />
           )}
-          <TextInput
-            ref={inputRef}
-            accessibilityLabel="Message OpenAGI supervisor"
-            placeholder={
-              focusedHeadline
-                ? "Ask Supervisor or reply naturally (paste or attach screenshots)…"
-                : activeProjectTarget && activeTab === "themes"
-                  ? `Chat with Supervisor about #${activeProjectTarget.name} (status, PRs, or instructions)…`
-                  : "Ask Supervisor anything — sessions, tasks, PRs, or projects (paste or + Image)…"
-            }
-            placeholderTextColor={theme.colors.foregroundMuted}
-            multiline
-            maxLength={16000}
-            value={draft}
-            onChangeText={setDraft}
-            style={styles.input}
-          />
-          <Button
-            label={pending ? "Sending…" : "Send"}
-            variant="primary"
-            disabled={disabled}
-            onPress={onSend}
-            styles={styles}
-          />
+
+          <View style={styles.composerRow}>
+            {supportsImagePicker && (
+              <Button
+                label={attachedImages.length > 0 ? `+ Img (${attachedImages.length})` : "+ Image"}
+                variant="secondary"
+                disabled={pending || attachedImages.length >= 4}
+                onPress={() =>
+                  openImageFilePicker(handlePickedImages, (errMsg) => toast.error(errMsg))
+                }
+                styles={styles}
+              />
+            )}
+            <TextInput
+              ref={inputRef}
+              accessibilityLabel="Message OpenAGI supervisor"
+              placeholder={
+                focusedHeadline
+                  ? "Ask Supervisor or reply naturally (paste or attach screenshots)…"
+                  : activeProjectTarget && activeTab === "themes"
+                    ? `Chat with Supervisor about #${activeProjectTarget.name} (status, PRs, or instructions)…`
+                    : "Ask Supervisor anything — sessions, tasks, PRs, or projects (paste or + Image)…"
+              }
+              placeholderTextColor={theme.colors.foregroundMuted}
+              multiline
+              maxLength={16000}
+              value={draft}
+              onChangeText={setDraft}
+              style={styles.input}
+            />
+            <Button
+              label={pending ? "Sending…" : "Send"}
+              variant="primary"
+              disabled={disabled}
+              onPress={onSend}
+              styles={styles}
+            />
+          </View>
         </View>
       </View>
-    </View>
     </View>
   );
 }

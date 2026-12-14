@@ -198,7 +198,8 @@ export function ResumeSettings({ host, theme, navigation }: PluginSurfaceProps) 
   return (
     <SettingsSection title="Auto-resume">
       <Text style={styles.text}>
-        Temporary Claude, Codex and Antigravity limits resume in the same chat, even when this app is closed.
+        Temporary Claude, Codex and Antigravity limits resume in the same chat, even when this app
+        is closed.
       </Text>
       <Text style={styles.muted}>
         Known reset times are respected. Without one, retries slow down automatically. Use Cancel

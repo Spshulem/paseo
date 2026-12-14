@@ -18,12 +18,7 @@ import { OpenAGI, OpenAGIHttpError } from "./openagi";
 
 const execFileAsync = promisify(execFile);
 
-const ALLOWED_IMAGE_MIMES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-]);
+const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
 export function normalizePaseoImages(
   images?: ImageAttachment[],
@@ -179,7 +174,11 @@ function resolveGhBinary(): string {
 }
 
 function resolvePythonBinary(): string {
-  for (const candidate of ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"]) {
+  for (const candidate of [
+    "/usr/bin/python3",
+    "/opt/homebrew/bin/python3",
+    "/usr/local/bin/python3",
+  ]) {
     if (existsSync(candidate)) return candidate;
   }
   return "python3";
@@ -447,7 +446,10 @@ export async function deliverViaPaseo(
         if (toolPerm && !/^(?:opened|open thread)$/i.test(clean)) {
           const actions = Array.isArray(toolPerm.actions) ? toolPerm.actions : [];
           const exactAction = actions.find(
-            (a) => String(a.label ?? "").trim().toLowerCase() === clean.toLowerCase(),
+            (a) =>
+              String(a.label ?? "")
+                .trim()
+                .toLowerCase() === clean.toLowerCase(),
           );
           const isAffirmative = exactAction
             ? exactAction.behavior === "allow"
@@ -583,7 +585,11 @@ async function legacyMergePr(
 ): Promise<{ ok: boolean; status: string; message: string }> {
   const parsed = PR_REF_RE.exec(prRef.trim());
   if (!parsed) {
-    return { ok: false, status: "blocked", message: "Missing valid owner/repo#number PR reference." };
+    return {
+      ok: false,
+      status: "blocked",
+      message: "Missing valid owner/repo#number PR reference.",
+    };
   }
   const [, repo, num] = parsed;
   const gh = resolveGhBinary();
@@ -671,7 +677,11 @@ async function legacyMergePr(
         });
         return { ok: true, status: "merged", message: `Merged ${prRef} (owner override).` };
       }
-      return { ok: false, status: "blocked", message: `Merge halted on ${prRef}: ${msg.slice(0, 180)}` };
+      return {
+        ok: false,
+        status: "blocked",
+        message: `Merge halted on ${prRef}: ${msg.slice(0, 180)}`,
+      };
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Could not inspect PR with gh.";
@@ -684,7 +694,11 @@ async function legacyMarkPrReady(
 ): Promise<{ ok: boolean; status: string; message: string }> {
   const parsed = PR_REF_RE.exec(prRef.trim());
   if (!parsed) {
-    return { ok: false, status: "blocked", message: "Missing valid owner/repo#number PR reference." };
+    return {
+      ok: false,
+      status: "blocked",
+      message: "Missing valid owner/repo#number PR reference.",
+    };
   }
   const [, repo, num] = parsed;
   const gh = resolveGhBinary();
@@ -1092,10 +1106,13 @@ export async function handleLegacySearch(params: {
         prRef: t.pr?.ref ?? null,
         state: t.state ?? null,
         live: Boolean(t.live),
-        snippet: (t.lastAgentText || t.reason || t.branch || t.repo || "Matched active session").slice(
-          0,
-          240,
-        ),
+        snippet: (
+          t.lastAgentText ||
+          t.reason ||
+          t.branch ||
+          t.repo ||
+          "Matched active session"
+        ).slice(0, 240),
         openChat: t.openChat ?? null,
       },
     });
@@ -1199,7 +1216,9 @@ export async function handleLegacySearch(params: {
       }>;
       for (const hit of ftsHits) {
         const linked = paseoByNativeId.get(hit.cid);
-        const key = linked ? `paseo:${linked.serverId}.${linked.agentId}` : `antigravity:${hit.cid}`;
+        const key = linked
+          ? `paseo:${linked.serverId}.${linked.agentId}`
+          : `antigravity:${hit.cid}`;
         const hay = `${hit.title} ${hit.workspace} ${hit.snippet}`.toLowerCase();
         const matched = rawTerms.filter((term) => hay.includes(term));
         const score = Math.max(1, matched.length) * 12 + (linked ? 4 : 0);
@@ -1210,15 +1229,19 @@ export async function handleLegacySearch(params: {
             item: {
               key,
               title: (linked?.title || hit.title || `Antigravity ${hit.cid.slice(0, 8)}`).trim(),
-              repo: linked?.cwd ? basename(linked.cwd) : hit.workspace ? basename(hit.workspace) : null,
+              repo: linked?.cwd
+                ? basename(linked.cwd)
+                : hit.workspace
+                  ? basename(hit.workspace)
+                  : null,
               branch: null,
               prRef: null,
               state: linked?.status ?? "archived",
               live: linked?.status === "running",
-              snippet: (
-                hit.snippet ||
-                `Antigravity transcript ${hit.cid.slice(0, 8)}`
-              ).replace(/\s+/g, " "),
+              snippet: (hit.snippet || `Antigravity transcript ${hit.cid.slice(0, 8)}`).replace(
+                /\s+/g,
+                " ",
+              ),
               openChat: linked
                 ? {
                     app: "paseo",
@@ -1257,7 +1280,8 @@ function projectNameFromCwd(cwd: string | null | undefined, workspaceId?: string
     if (wt) return wt[1];
     const cond = /\/([^/]+)\/\.conductor\/([^/]+)/.exec(raw);
     if (cond) return cond[1];
-    const dev = /(?:\/Users\/[^/]+|\/home\/[^/]+)\/(?:Dev|Developer|Code|Projects|Repos)\/([^/]+)/i.exec(raw);
+    const dev =
+      /(?:\/Users\/[^/]+|\/home\/[^/]+)\/(?:Dev|Developer|Code|Projects|Repos)\/([^/]+)/i.exec(raw);
     if (dev) return dev[1];
     const base = basename(raw);
     if (base && base !== "." && base !== "/") return base;
@@ -1271,9 +1295,8 @@ export async function handleFallbackWorkspaces(paseo: PaseoApi, query = "") {
   const hostList: Array<{ serverId: string; label: string }> = [
     { serverId: selfId, label: directory.self.label || "local" },
     ...directory.hosts
-      .filter(
-        (h): h is typeof h & { serverId: string } =>
-          Boolean(h.enabled && h.status === "online" && h.serverId && h.serverId !== selfId),
+      .filter((h): h is typeof h & { serverId: string } =>
+        Boolean(h.enabled && h.status === "online" && h.serverId && h.serverId !== selfId),
       )
       .map((h) => ({ serverId: h.serverId, label: h.label || h.serverId })),
   ];
@@ -1335,7 +1358,9 @@ export async function handleFallbackWorkspaces(paseo: PaseoApi, query = "") {
             name,
             repo: null,
             counts: { running: 0, idle: 0, sleeping: 0, archived: 0, total: 0 },
-            defaultTarget: agent.cwd ? { serverId: h.serverId, hostLabel: h.label, cwd: agent.cwd } : null,
+            defaultTarget: agent.cwd
+              ? { serverId: h.serverId, hostLabel: h.label, cwd: agent.cwd }
+              : null,
             hosts: [],
             overlaps: [],
             recentChats: [],
@@ -1344,11 +1369,7 @@ export async function handleFallbackWorkspaces(paseo: PaseoApi, query = "") {
         }
         g.counts.total += 1;
         const st =
-          agent.status === "closed"
-            ? "sleeping"
-            : agent.status === "running"
-              ? "running"
-              : "idle";
+          agent.status === "closed" ? "sleeping" : agent.status === "running" ? "running" : "idle";
         if (st === "running") g.counts.running += 1;
         else if (st === "sleeping") g.counts.sleeping += 1;
         else g.counts.idle += 1;

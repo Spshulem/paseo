@@ -14,7 +14,10 @@ export const DEFAULT_PROVIDER_PRIORITY: readonly PriorityEntry[] = [
 ];
 
 function toProvider(value: unknown): PriorityProvider | null {
-  const head = String(value ?? "").trim().toLowerCase().split("/")[0];
+  const head = String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .split("/")[0];
   if (head === "claude" || head === "claude-code") return "claude";
   if (head === "codex") return "codex";
   if (head === "antigravity" || head === "agy" || head === "gemini") return "antigravity";
@@ -31,9 +34,16 @@ export function normalizeProviderPriority(raw: unknown): PriorityEntry[] {
         typeof item === "string" ? item : (item as { provider?: unknown } | null)?.provider,
       );
       if (!provider || out.some((e) => e.provider === provider)) continue;
-      const rawModel = typeof item === "object" && item ? (item as { model?: unknown }).model : null;
+      const rawModel =
+        typeof item === "object" && item ? (item as { model?: unknown }).model : null;
       const model = typeof rawModel === "string" ? rawModel.trim().slice(0, 120) : "";
-      out.push({ provider, model: model && !(provider === "claude" && /4[-.]7/.test(model)) ? model : defaults.get(provider)! });
+      out.push({
+        provider,
+        model:
+          model && !(provider === "claude" && /4[-.]7/.test(model))
+            ? model
+            : defaults.get(provider)!,
+      });
     }
   }
   return out.length > 0 ? out : DEFAULT_PROVIDER_PRIORITY.map((e) => ({ ...e }));
@@ -61,7 +71,8 @@ export function pickByPriority<E extends ReadyEntry>(
   for (const want of priority) {
     const entry = ready.find((e) => e.provider === want.provider);
     if (!entry) continue;
-    const model = entry.models?.find((m) => m.id === want.model) ?? usable(entry)[0] ?? entry.models?.[0];
+    const model =
+      entry.models?.find((m) => m.id === want.model) ?? usable(entry)[0] ?? entry.models?.[0];
     if (model) return { ready: entry, model };
   }
   for (const entry of ready) {

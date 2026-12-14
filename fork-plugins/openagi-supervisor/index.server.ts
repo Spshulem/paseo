@@ -269,7 +269,9 @@ const rawPreferencesSchema = z.object({
   mergePolicy: z.string().optional(),
   cadence: z.string().optional(),
   autoSlices: z.union([z.array(z.string()), z.record(z.string(), z.string())]).optional(),
-  providerPriority: z.array(z.object({ provider: z.string(), model: z.string().optional() })).optional(),
+  providerPriority: z
+    .array(z.object({ provider: z.string(), model: z.string().optional() }))
+    .optional(),
   paseoFailoverOwner: z.string().optional(),
 });
 
@@ -297,7 +299,9 @@ const rawStateSchema = z.object({
   enabled: z.boolean().optional(),
   running: z.boolean().optional(),
   lastTickAt: z.string().nullable().optional(),
-  lastError: z.union([z.string(), z.object({ message: z.string().optional() }), z.null()]).optional(),
+  lastError: z
+    .union([z.string(), z.object({ message: z.string().optional() }), z.null()])
+    .optional(),
   questions: z.array(question).optional(),
   cards: z.array(card).optional(),
   preferences: rawPreferencesSchema.optional(),
@@ -335,7 +339,8 @@ export default function contribute(server: PluginServerContext) {
   setProviderPriorityResolver(async () => {
     try {
       const raw = rawStateSchema.parse(await api.request("/fleet/api/state"));
-      if (raw.preferences?.providerPriority?.length) return normalizeProviderPriority(raw.preferences.providerPriority);
+      if (raw.preferences?.providerPriority?.length)
+        return normalizeProviderPriority(raw.preferences.providerPriority);
     } catch {
       // Use the local copy.
     }
@@ -401,69 +406,69 @@ export default function contribute(server: PluginServerContext) {
     const fallbackCards: Array<z.infer<typeof card>> = questions
       .filter((q) => q.kind !== "completed")
       .map((q) => {
-      const linked = q.threadKey ? threadByKey.get(q.threadKey) : undefined;
-      const rawLinked = q.threadKey ? rawThreadByKey.get(q.threadKey) : undefined;
-      const parsedPaseo = parsePaseoThreadKey(q.threadKey);
-      const cleanOptions = (q.options ?? []).filter(
-        (opt) => !["dismiss", "open thread", "opened"].includes(opt.trim().toLowerCase()),
-      );
-      const isReady = q.kind === "ready";
-      return {
-        id: `question:${q.id}`,
-        questionId: q.id,
-        kind: isReady ? "merge_ready" : "agent_decision",
-        kindLabel: isReady ? "PR ready" : "Needs your decision",
-        headline: cleanHeadline(q.title || linked?.title || "Needs review", linked?.title),
-        sessionTitle: linked?.title ?? null,
-        summary: q.body ?? null,
-        agentSummary: linked?.lastAgentText ?? null,
-        recommendation: null,
-        threadKey: q.threadKey ?? null,
-        repo: linked?.repo ?? null,
-        branch: linked?.branch ?? null,
-        workspace: linked?.workspace ?? null,
-        prRef: q.prRef ?? linked?.prRef ?? null,
-        prUrl: linked?.prUrl ?? null,
-        ciState: linked?.ciState ?? null,
-        options: cleanOptions,
-        primaryAction: isReady
-          ? { op: "merge", label: "Merge PR" }
-          : cleanOptions[0]
-            ? { op: "answer", label: cleanOptions[0], value: cleanOptions[0] }
-            : null,
-        secondaryAction: cleanOptions[1]
-          ? { op: "answer", label: cleanOptions[1], value: cleanOptions[1] }
-          : { op: "defer", label: "Later" },
-        extraActions: cleanOptions
-          .slice(2, 4)
-          .map((opt) => ({ op: "answer", label: opt, value: opt })),
-        prContext: rawLinked?.pr
-          ? {
-              ref: rawLinked.pr.ref ?? null,
-              url: rawLinked.pr.url ?? null,
-              title: rawLinked.pr.title ?? null,
-              bodySummary: rawLinked.pr.bodySummary ?? null,
-              additions: rawLinked.pr.additions ?? null,
-              deletions: rawLinked.pr.deletions ?? null,
-              changedFiles: rawLinked.pr.changedFiles ?? null,
-              files: rawLinked.pr.files ?? [],
-              ciState: rawLinked.pr.ci?.state ?? null,
-            }
-          : null,
-        openChat:
-          linked?.openChat ??
-          (parsedPaseo
+        const linked = q.threadKey ? threadByKey.get(q.threadKey) : undefined;
+        const rawLinked = q.threadKey ? rawThreadByKey.get(q.threadKey) : undefined;
+        const parsedPaseo = parsePaseoThreadKey(q.threadKey);
+        const cleanOptions = (q.options ?? []).filter(
+          (opt) => !["dismiss", "open thread", "opened"].includes(opt.trim().toLowerCase()),
+        );
+        const isReady = q.kind === "ready";
+        return {
+          id: `question:${q.id}`,
+          questionId: q.id,
+          kind: isReady ? "merge_ready" : "agent_decision",
+          kindLabel: isReady ? "PR ready" : "Needs your decision",
+          headline: cleanHeadline(q.title || linked?.title || "Needs review", linked?.title),
+          sessionTitle: linked?.title ?? null,
+          summary: q.body ?? null,
+          agentSummary: linked?.lastAgentText ?? null,
+          recommendation: null,
+          threadKey: q.threadKey ?? null,
+          repo: linked?.repo ?? null,
+          branch: linked?.branch ?? null,
+          workspace: linked?.workspace ?? null,
+          prRef: q.prRef ?? linked?.prRef ?? null,
+          prUrl: linked?.prUrl ?? null,
+          ciState: linked?.ciState ?? null,
+          options: cleanOptions,
+          primaryAction: isReady
+            ? { op: "merge", label: "Merge PR" }
+            : cleanOptions[0]
+              ? { op: "answer", label: cleanOptions[0], value: cleanOptions[0] }
+              : null,
+          secondaryAction: cleanOptions[1]
+            ? { op: "answer", label: cleanOptions[1], value: cleanOptions[1] }
+            : { op: "defer", label: "Later" },
+          extraActions: cleanOptions
+            .slice(2, 4)
+            .map((opt) => ({ op: "answer", label: opt, value: opt })),
+          prContext: rawLinked?.pr
             ? {
-                app: "paseo",
-                url: null,
-                label: "Paseo chat",
-                serverId: parsedPaseo.serverId,
-                agentId: parsedPaseo.agentId,
-                note: null,
+                ref: rawLinked.pr.ref ?? null,
+                url: rawLinked.pr.url ?? null,
+                title: rawLinked.pr.title ?? null,
+                bodySummary: rawLinked.pr.bodySummary ?? null,
+                additions: rawLinked.pr.additions ?? null,
+                deletions: rawLinked.pr.deletions ?? null,
+                changedFiles: rawLinked.pr.changedFiles ?? null,
+                files: rawLinked.pr.files ?? [],
+                ciState: rawLinked.pr.ci?.state ?? null,
               }
-            : null),
-      };
-    });
+            : null,
+          openChat:
+            linked?.openChat ??
+            (parsedPaseo
+              ? {
+                  app: "paseo",
+                  url: null,
+                  label: "Paseo chat",
+                  serverId: parsedPaseo.serverId,
+                  agentId: parsedPaseo.agentId,
+                  note: null,
+                }
+              : null),
+        };
+      });
     const sourceCards = Array.isArray(raw.cards)
       ? raw.cards.filter((c) => c.needsYou !== false && c.kind !== "completed")
       : fallbackCards;
@@ -478,7 +483,7 @@ export default function contribute(server: PluginServerContext) {
               agentId: c.openChat.agentId ?? parsedPaseo.agentId,
             }
           : c.openChat
-        : linked?.openChat ??
+        : (linked?.openChat ??
           (parsedPaseo
             ? {
                 app: "paseo",
@@ -488,7 +493,7 @@ export default function contribute(server: PluginServerContext) {
                 agentId: parsedPaseo.agentId,
                 note: null,
               }
-            : null);
+            : null));
       const resources = (c.resources ?? []).map((res) => {
         if (!res.serverId && !res.agentId) {
           const p = parsePaseoThreadKey(res.threadKey ?? c.threadKey);
@@ -527,11 +532,14 @@ export default function contribute(server: PluginServerContext) {
           c.canReply === false || !c.threadKey
             ? []
             : c.suggestedReplies && c.suggestedReplies.length > 0
-              ? c.suggestedReplies.filter((s) => Boolean(effectiveRec) || !/recommendation/i.test(s))
+              ? c.suggestedReplies.filter(
+                  (s) => Boolean(effectiveRec) || !/recommendation/i.test(s),
+                )
               : buildFallbackReplies(c.kind, Boolean(effectiveRec)),
         workspace: cleanWorkspace(c.workspace) ?? linked?.workspace ?? null,
         project:
-          typeof (c as { project?: unknown }).project === "string" && (c as { project: string }).project.trim()
+          typeof (c as { project?: unknown }).project === "string" &&
+          (c as { project: string }).project.trim()
             ? (c as { project: string }).project.trim()
             : deriveCardProjectName(c, linked),
         openChat: resolvedOpenChat,
@@ -589,7 +597,9 @@ export default function contribute(server: PluginServerContext) {
         providerPriority: normalizeProviderPriority(
           raw.preferences?.providerPriority ?? localPrefs.providerPriority,
         ),
-        paseoFailoverOwner: (raw.preferences?.paseoFailoverOwner === "openagi" ? "openagi" : "auto-resume") as "auto-resume" | "openagi",
+        paseoFailoverOwner: (raw.preferences?.paseoFailoverOwner === "openagi"
+          ? "openagi"
+          : "auto-resume") as "auto-resume" | "openagi",
         ...(localPrefs.supervisorModel ? { supervisorModel: localPrefs.supervisorModel } : {}),
       },
       autonomy: {
@@ -720,7 +730,11 @@ export default function contribute(server: PluginServerContext) {
     }
 
     if (!message && (!images || images.length === 0)) {
-      return { ok: false, status: "blocked", message: "Enter a message or attach an image to send." };
+      return {
+        ok: false,
+        status: "blocked",
+        message: "Enter a message or attach an image to send.",
+      };
     }
 
     const delivered = await superviseWithPaseoFallback({
@@ -746,9 +760,7 @@ export default function contribute(server: PluginServerContext) {
     try {
       await api.request("/fleet/api/preferences", patch);
     } catch (err) {
-      if (
-        !(err instanceof OpenAGIHttpError && (err.status === 404 || err.status === 400))
-      ) {
+      if (!(err instanceof OpenAGIHttpError && (err.status === 404 || err.status === 400))) {
         // Keep local preference persisted even if remote hub is unreachable.
       }
     }
@@ -789,53 +801,51 @@ export default function contribute(server: PluginServerContext) {
       );
     } catch (err) {
       if (err instanceof OpenAGIHttpError && err.status === 404) {
-        return search.output.parse(
-          await handleLegacySearch({ api, paseo: context.paseo, query }),
-        );
+        return search.output.parse(await handleLegacySearch({ api, paseo: context.paseo, query }));
       }
       throw err;
     }
   });
 
-  server.handle(send, async ({ id, text, focusedCardId, channel, project, model, images }, context) => {
-    if (await fastChat.hasLocalKey()) {
-      const localPrefs = await readLocalPreferences(pluginDataDir);
-      const autoApprove = localPrefs.autoApprove ?? true;
-      const chosenModel =
-        model?.trim() ||
-        localPrefs.supervisorModel ||
-        process.env.OPENAGI_SUPERVISOR_MODEL?.trim() ||
-        "gpt-6.2-sol";
-      if (model?.trim() && model.trim() !== localPrefs.supervisorModel) {
-        await saveLocalPreferences(pluginDataDir, { supervisorModel: model.trim() });
+  server.handle(
+    send,
+    async ({ id, text, focusedCardId, channel, project, model, images }, context) => {
+      if (await fastChat.hasLocalKey()) {
+        const localPrefs = await readLocalPreferences(pluginDataDir);
+        const autoApprove = localPrefs.autoApprove ?? true;
+        const chosenModel =
+          model?.trim() ||
+          localPrefs.supervisorModel ||
+          process.env.OPENAGI_SUPERVISOR_MODEL?.trim() ||
+          "gpt-6.2-sol";
+        if (model?.trim() && model.trim() !== localPrefs.supervisorModel) {
+          await saveLocalPreferences(pluginDataDir, { supervisorModel: model.trim() });
+        }
+        return await fastChat.enqueue({
+          id,
+          text,
+          focusedCardId,
+          channel,
+          project,
+          model: chosenModel,
+          images,
+          paseo: context.paseo,
+          autoApprove,
+          getOpenCards: async () => {
+            const st = rawStateSchema.parse(await api.request("/fleet/api/state"));
+            return await reconcileWatchedCards(context.paseo, api, st.cards ?? []);
+          },
+          actCardFn: (cid, cop, cval, cimgs) => actSingleCard(cid, cop, cval, context.paseo, cimgs),
+        });
       }
-      return await fastChat.enqueue({
-        id,
-        text,
-        focusedCardId,
-        channel,
-        project,
-        model: chosenModel,
-        images,
-        paseo: context.paseo,
-        autoApprove,
-        getOpenCards: async () => {
-          const st = rawStateSchema.parse(await api.request("/fleet/api/state"));
-          return await reconcileWatchedCards(context.paseo, api, st.cards ?? []);
-        },
-        actCardFn: (cid, cop, cval, cimgs) =>
-          actSingleCard(cid, cop, cval, context.paseo, cimgs),
-      });
-    }
-    await api.request("/conversations/supervisor/messages?limit=1");
-    return outbox.enqueue(id, text, focusedCardId);
-  });
+      await api.request("/conversations/supervisor/messages?limit=1");
+      return outbox.enqueue(id, text, focusedCardId);
+    },
+  );
 
   server.handle(approveChatAction, async ({ actionId }, context) => {
-    const res = await fastChat.approveAction(
-      actionId,
-      context.paseo,
-      (cid, cop, cval, cimgs) => actSingleCard(cid, cop, cval, context.paseo, cimgs),
+    const res = await fastChat.approveAction(actionId, context.paseo, (cid, cop, cval, cimgs) =>
+      actSingleCard(cid, cop, cval, context.paseo, cimgs),
     );
     watcher.bump();
     return res;
@@ -918,9 +928,7 @@ export default function contribute(server: PluginServerContext) {
             String(c.mergeState ?? "").toUpperCase() !== "DIRTY",
         );
       } else if (filter === "ci_failed" || (normOp === "fix_ci" && !cardIds?.length)) {
-        targets = targets.filter(
-          (c) => c.kind === "ci_failed" || c.primaryAction?.op === "fix_ci",
-        );
+        targets = targets.filter((c) => c.kind === "ci_failed" || c.primaryAction?.op === "fix_ci");
       } else if (filter === "questions" || filter === "non_pr") {
         targets = targets.filter(
           (c) => c.kind !== "merge_ready" && c.kind !== "pr_ready" && c.kind !== "ci_failed",

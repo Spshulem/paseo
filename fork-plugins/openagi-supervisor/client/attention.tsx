@@ -24,12 +24,7 @@ interface CardItemProps {
   busyCardId: string | null;
   feedback?: ActionFeedback;
   onDismissFeedback: (cardId: string) => void;
-  onAct: (
-    card: SupervisorCardItem,
-    op: string,
-    value?: string,
-    images?: ImageAttachment[],
-  ) => void;
+  onAct: (card: SupervisorCardItem, op: string, value?: string, images?: ImageAttachment[]) => void;
   onAskSupervisor: (card: SupervisorCardItem) => void;
   navigation: PluginScreenProps["navigation"];
   theme: PluginScreenProps["theme"];
@@ -40,9 +35,7 @@ type StackFilter = "all" | "pr" | "question" | "ci";
 
 function isPrCard(card: SupervisorCardItem): boolean {
   return (
-    card.kind === "merge_ready" ||
-    card.kind === "pr_ready" ||
-    card.primaryAction?.op === "merge"
+    card.kind === "merge_ready" || card.kind === "pr_ready" || card.primaryAction?.op === "merge"
   );
 }
 
@@ -64,9 +57,7 @@ function isGreenMergeableCard(card: SupervisorCardItem): boolean {
   return true;
 }
 
-function parsePaseoKey(
-  raw?: string | null,
-): { serverId: string; agentId: string } | null {
+function parsePaseoKey(raw?: string | null): { serverId: string; agentId: string } | null {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (!trimmed.startsWith("paseo:")) return null;
   const rest = trimmed.slice("paseo:".length);
@@ -78,16 +69,11 @@ function parsePaseoKey(
 function formatDiffStat(prContext: SupervisorCardItem["prContext"]): string | null {
   if (!prContext) return null;
   const parts: string[] = [];
-  if (
-    typeof prContext.additions === "number" &&
-    typeof prContext.deletions === "number"
-  ) {
+  if (typeof prContext.additions === "number" && typeof prContext.deletions === "number") {
     parts.push(`+${prContext.additions} / -${prContext.deletions}`);
   }
   if (typeof prContext.changedFiles === "number" && prContext.changedFiles > 0) {
-    parts.push(
-      `${prContext.changedFiles} file${prContext.changedFiles === 1 ? "" : "s"}`,
-    );
+    parts.push(`${prContext.changedFiles} file${prContext.changedFiles === 1 ? "" : "s"}`);
   }
   return parts.length > 0 ? parts.join(" · ") : null;
 }
@@ -192,10 +178,7 @@ function DecisionCard({
   const prCard = isPrCard(card);
   const alwaysShowQuickReply = canReply && !prCard;
   const isActionDriven =
-    primary?.op === "merge" ||
-    primary?.op === "fix_ci" ||
-    prCard ||
-    isCiCard(card);
+    primary?.op === "merge" || primary?.op === "fix_ci" || prCard || isCiCard(card);
 
   const briefContext = card.brief?.context?.trim() || null;
   const currentState = card.brief?.currentState?.trim() || null;
@@ -266,7 +249,10 @@ function DecisionCard({
       const clean = (label ?? value ?? "").trim();
       if (!clean) return;
       const norm = clean.toLowerCase();
-      if (["later", "dismiss", "open thread", "opened", "open in paseo", "open in app"].includes(norm)) return;
+      if (
+        ["later", "dismiss", "open thread", "opened", "open in paseo", "open in app"].includes(norm)
+      )
+        return;
       if (seen.has(norm)) return;
       seen.add(norm);
       items.push({ label: clean, op, value: (value ?? clean).trim() });
@@ -291,7 +277,8 @@ function DecisionCard({
     return items.slice(0, 6);
   }, [card.kind, card.options, extras, hasSecondaryChoice, isActionDriven, primary, secondary]);
 
-  const useRadioQuestionUi = !isActionDriven && card.kind !== "preference" && choiceItems.length > 0;
+  const useRadioQuestionUi =
+    !isActionDriven && card.kind !== "preference" && choiceItems.length > 0;
   const effectiveChoiceIdx = choiceItems[selectedChoiceIdx] ? selectedChoiceIdx : 0;
 
   const submitQuestionCard = useCallback(() => {
@@ -338,8 +325,8 @@ function DecisionCard({
 
   const hasDistinctAgentSummary = Boolean(
     card.agentSummary &&
-      card.agentSummary.trim() &&
-      card.agentSummary.trim() !== (whatToKnow ?? "").trim(),
+    card.agentSummary.trim() &&
+    card.agentSummary.trim() !== (whatToKnow ?? "").trim(),
   );
 
   return (
@@ -360,11 +347,7 @@ function DecisionCard({
         </View>
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        style={{ gap: 6 }}
-        onPress={() => setDetailOpen(true)}
-      >
+      <Pressable accessibilityRole="button" style={{ gap: 6 }} onPress={() => setDetailOpen(true)}>
         <Text style={styles.headline}>{card.headline}</Text>
         {Boolean(meta) && <Text style={styles.caption}>{meta}</Text>}
         {Boolean(briefContext) && (
@@ -406,10 +389,7 @@ function DecisionCard({
               {feedback.ok ? "✓ " : "⚠ "}
               {feedback.message}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onDismissFeedback(card.id)}
-            >
+            <Pressable accessibilityRole="button" onPress={() => onDismissFeedback(card.id)}>
               <Text style={styles.caption}>Dismiss</Text>
             </Pressable>
           </View>
@@ -605,9 +585,7 @@ function DecisionCard({
               {replyImages.length > 0 && (
                 <ImageStrip
                   images={replyImages}
-                  onRemove={(idx) =>
-                    setReplyImages((prev) => prev.filter((_, i) => i !== idx))
-                  }
+                  onRemove={(idx) => setReplyImages((prev) => prev.filter((_, i) => i !== idx))}
                   styles={styles}
                   compact
                 />
@@ -707,17 +685,10 @@ function DecisionCard({
         <Modal.Content>
           <View style={styles.modalSection}>
             {Boolean(meta) && <Text style={styles.muted}>{meta}</Text>}
-            {Boolean(briefContext) && (
-              <Text style={styles.muted}>{briefContext}</Text>
-            )}
+            {Boolean(briefContext) && <Text style={styles.muted}>{briefContext}</Text>}
             {Boolean(
-              card.brief?.whatChanged?.trim() ||
-                (!card.prContext?.bodySummary && whatToKnow),
-            ) && (
-              <Markdown>
-                {(card.brief?.whatChanged?.trim() || whatToKnow)!}
-              </Markdown>
-            )}
+              card.brief?.whatChanged?.trim() || (!card.prContext?.bodySummary && whatToKnow),
+            ) && <Markdown>{(card.brief?.whatChanged?.trim() || whatToKnow)!}</Markdown>}
             {(Boolean(decisionNeeded) || Boolean(supervisorRecommendation)) && (
               <View style={styles.decisionBox}>
                 <Text style={styles.badge}>DECISION NEEDED</Text>
@@ -865,10 +836,10 @@ function DecisionCard({
 
           {Boolean(
             card.prContext?.title ||
-              card.prContext?.bodySummary ||
-              diffStat ||
-              card.prContext?.files?.length ||
-              card.prContext?.gates?.length,
+            card.prContext?.bodySummary ||
+            diffStat ||
+            card.prContext?.files?.length ||
+            card.prContext?.gates?.length,
           ) && (
             <View style={styles.modalSection}>
               <View style={styles.between}>
@@ -933,9 +904,7 @@ function DecisionCard({
               </View>
               {card.recentMessages!.map((msg, idx) => (
                 <View key={`${msg.role}-${idx}`} style={styles.card}>
-                  <Text style={styles.badge}>
-                    {msg.role === "user" ? "YOU" : "AGENT"}
-                  </Text>
+                  <Text style={styles.badge}>{msg.role === "user" ? "YOU" : "AGENT"}</Text>
                   <Markdown>{msg.text}</Markdown>
                 </View>
               ))}
@@ -1017,12 +986,7 @@ export function DecisionStack({
   batchBusy?: boolean;
   feedbackByCard: Record<string, ActionFeedback>;
   onDismissFeedback: (cardId: string) => void;
-  onAct: (
-    card: SupervisorCardItem,
-    op: string,
-    value?: string,
-    images?: ImageAttachment[],
-  ) => void;
+  onAct: (card: SupervisorCardItem, op: string, value?: string, images?: ImageAttachment[]) => void;
   onBatch?: (op: string, filter?: string) => void;
   onAskSupervisor: (card: SupervisorCardItem) => void;
   onOpenActiveBoard: () => void;

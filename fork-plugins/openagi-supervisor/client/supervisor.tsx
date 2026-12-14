@@ -17,11 +17,7 @@ import {
   tasksList,
   updatePreferences,
 } from "../shared/contracts";
-import {
-  DecisionStack,
-  type ActionFeedback,
-  type SupervisorCardItem,
-} from "./attention";
+import { DecisionStack, type ActionFeedback, type SupervisorCardItem } from "./attention";
 import { Chat, type WorkbenchTab } from "./chat";
 import { ActiveBoard, PreferencesModal, type SuperviseAction } from "./search";
 import { TasksChannel } from "./tasks-channel";
@@ -152,8 +148,7 @@ export function Supervisor(props: PluginScreenProps) {
     onSuccess: (res, vars) => {
       setBusyCardId(null);
       const msg =
-        res.message ||
-        (res.ok ? "Completed." : `Action halted (${res.status || "blocked"}).`);
+        res.message || (res.ok ? "Completed." : `Action halted (${res.status || "blocked"}).`);
       setFeedbackByCard((prev) => ({
         ...prev,
         [vars.id]: { ok: res.ok, message: msg },
@@ -190,8 +185,7 @@ export function Supervisor(props: PluginScreenProps) {
     },
     onSuccess: (res, vars) => {
       setBusyThreadKey(null);
-      const msg =
-        res.message || (res.ok ? "Sent to coding session." : "Could not deliver action.");
+      const msg = res.message || (res.ok ? "Sent to coding session." : "Could not deliver action.");
       setFeedbackByThread((prev) => ({
         ...prev,
         [vars.key]: { ok: res.ok, message: msg },
@@ -260,8 +254,7 @@ export function Supervisor(props: PluginScreenProps) {
   });
 
   const batchMutation = useMutation({
-    mutationFn: ({ op, filter }: { op: string; filter?: string }) =>
-      runBatchCards({ op, filter }),
+    mutationFn: ({ op, filter }: { op: string; filter?: string }) => runBatchCards({ op, filter }),
     onSuccess: (res) => {
       toast.show(
         res.message ||
@@ -406,27 +399,36 @@ export function Supervisor(props: PluginScreenProps) {
   const currentMode = fleet.data?.mode ?? "observe";
   const autoApproveEnabled = fleet.data?.preferences?.autoApprove !== false;
   const selectedModel =
-    fleet.data?.preferences?.supervisorModel ||
-    modelsQuery.data?.currentModel ||
-    "gpt-6.2-sol";
+    fleet.data?.preferences?.supervisorModel || modelsQuery.data?.currentModel || "gpt-6.2-sol";
   const modelOptions = modelsQuery.data?.models ?? [];
 
   const sidebarChannels = (
     <View style={styles.channelRailWrap}>
       <ScrollView
         style={styles.channelRail}
-        contentContainerStyle={{ gap: 2, paddingHorizontal: 8, paddingVertical: 8, paddingBottom: 16 }}
+        contentContainerStyle={{
+          gap: 2,
+          paddingHorizontal: 8,
+          paddingVertical: 8,
+          paddingBottom: 16,
+        }}
       >
         <Text style={styles.channelSectionLabel}>SUPERVISOR</Text>
         {[
           { id: "chat" as const, label: "🌐 # general", count: null },
           { id: "needs" as const, label: "🔔 # needs-you", count: cards.length || null },
           { id: "tasks" as const, label: "✅ # tasks", count: openTasksCount || null },
-          { id: "themes" as const, label: "🗂 All Projects", count: projects.length || null, clearProj: true },
+          {
+            id: "themes" as const,
+            label: "🗂 All Projects",
+            count: projects.length || null,
+            clearProj: true,
+          },
           { id: "active" as const, label: "⚡ All Sessions", count: monitoredCount || null },
         ].map((item) => {
           const selected =
-            activeTab === item.id && (item.id !== "themes" || (item.clearProj && !selectedProjectId));
+            activeTab === item.id &&
+            (item.id !== "themes" || (item.clearProj && !selectedProjectId));
           return (
             <Pressable
               key={`${item.id}-${item.label}`}
@@ -437,7 +439,10 @@ export function Supervisor(props: PluginScreenProps) {
                 setActiveTab(item.id);
               }}
             >
-              <Text numberOfLines={1} style={selected ? styles.channelTextActive : styles.channelText}>
+              <Text
+                numberOfLines={1}
+                style={selected ? styles.channelTextActive : styles.channelText}
+              >
                 {item.label}
               </Text>
               {item.count !== null && <Text style={styles.caption}>{item.count}</Text>}
@@ -464,10 +469,15 @@ export function Supervisor(props: PluginScreenProps) {
                 setActiveTab("themes");
               }}
             >
-              <Text numberOfLines={1} style={selected ? styles.channelTextActive : styles.channelText}>
+              <Text
+                numberOfLines={1}
+                style={selected ? styles.channelTextActive : styles.channelText}
+              >
                 # {prj.name}
               </Text>
-              <Text style={prj.needsYouCount > 0 ? styles.amberBannerText : styles.caption}>{badge}</Text>
+              <Text style={prj.needsYouCount > 0 ? styles.amberBannerText : styles.caption}>
+                {badge}
+              </Text>
             </Pressable>
           );
         })}
@@ -498,11 +508,7 @@ export function Supervisor(props: PluginScreenProps) {
               styles={styles}
             />
           )}
-          <Button
-            label={pillLabel}
-            onPress={() => setActiveTab("active")}
-            styles={styles}
-          />
+          <Button label={pillLabel} onPress={() => setActiveTab("active")} styles={styles} />
           <Button
             label={autoApproveEnabled ? "⚡ Auto-Approve: ON" : "Confirm Sends"}
             variant={autoApproveEnabled ? "primary" : "secondary"}
@@ -514,9 +520,7 @@ export function Supervisor(props: PluginScreenProps) {
             label={currentMode === "auto" ? "Fleet: Auto" : `Fleet: ${currentMode}`}
             variant="ghost"
             disabled={modeMutation.isPending}
-            onPress={() =>
-              modeMutation.mutate(currentMode === "auto" ? "propose" : "auto")
-            }
+            onPress={() => modeMutation.mutate(currentMode === "auto" ? "propose" : "auto")}
             styles={styles}
           />
         </View>
@@ -538,11 +542,31 @@ export function Supervisor(props: PluginScreenProps) {
       </View>
 
       {(layout.compact || railCollapsed) && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.tabBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={styles.tabBar}
+        >
           {[
-            { key: "chat", label: "🌐 #general", selected: activeTab === "chat", onPress: () => setActiveTab("chat") },
-            { key: "needs", label: `🔔 Needs You (${cards.length})`, selected: activeTab === "needs", onPress: () => setActiveTab("needs") },
-            { key: "tasks", label: `✅ Tasks (${openTasksCount})`, selected: activeTab === "tasks", onPress: () => setActiveTab("tasks") },
+            {
+              key: "chat",
+              label: "🌐 #general",
+              selected: activeTab === "chat",
+              onPress: () => setActiveTab("chat"),
+            },
+            {
+              key: "needs",
+              label: `🔔 Needs You (${cards.length})`,
+              selected: activeTab === "needs",
+              onPress: () => setActiveTab("needs"),
+            },
+            {
+              key: "tasks",
+              label: `✅ Tasks (${openTasksCount})`,
+              selected: activeTab === "tasks",
+              onPress: () => setActiveTab("tasks"),
+            },
             ...primaryProjects.slice(0, 8).map((prj) => ({
               key: `proj-${prj.id}`,
               label: `# ${prj.name}${prj.needsYouCount > 0 ? ` · ${prj.needsYouCount}!` : prj.counts.running > 0 ? ` · ${prj.counts.running}●` : ""}`,
@@ -552,8 +576,21 @@ export function Supervisor(props: PluginScreenProps) {
                 setActiveTab("themes");
               },
             })),
-            { key: "themes-all", label: "🗂 Projects", selected: activeTab === "themes" && !selectedProjectId, onPress: () => { setSelectedProjectId(null); setActiveTab("themes"); } },
-            { key: "active", label: `Active (${monitoredCount})`, selected: activeTab === "active", onPress: () => setActiveTab("active") },
+            {
+              key: "themes-all",
+              label: "🗂 Projects",
+              selected: activeTab === "themes" && !selectedProjectId,
+              onPress: () => {
+                setSelectedProjectId(null);
+                setActiveTab("themes");
+              },
+            },
+            {
+              key: "active",
+              label: `Active (${monitoredCount})`,
+              selected: activeTab === "active",
+              onPress: () => setActiveTab("active"),
+            },
           ].map((chip) => (
             <Pressable
               key={chip.key}
@@ -562,7 +599,9 @@ export function Supervisor(props: PluginScreenProps) {
               style={chip.selected ? styles.tabItemActive : styles.tabItem}
               onPress={chip.onPress}
             >
-              <Text style={chip.selected ? styles.tabTextActive : styles.tabText}>{chip.label}</Text>
+              <Text style={chip.selected ? styles.tabTextActive : styles.tabText}>
+                {chip.label}
+              </Text>
             </Pressable>
           ))}
         </ScrollView>

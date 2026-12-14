@@ -95,7 +95,13 @@ const THEME_RULES: Array<{ name: string; color: PaseoLabelColor; pattern: RegExp
   },
 ];
 
-const IGNORED_PASEO_LABELS = new Set(["history", "imported", "imported history", "default", "misc"]);
+const IGNORED_PASEO_LABELS = new Set([
+  "history",
+  "imported",
+  "imported history",
+  "default",
+  "misc",
+]);
 
 const STOPWORDS = new Set([
   "the",
@@ -209,9 +215,7 @@ function inferTheme(
       const prefix = trimmed.slice(0, slashIdx).trim();
       const suffix = trimmed.slice(slashIdx + 1).trim();
       if (suffix && !IGNORED_PASEO_LABELS.has(suffix.toLowerCase())) {
-        const themeName = sameProjectGroup(prefix, projectName)
-          ? suffix
-          : `${prefix} · ${suffix}`;
+        const themeName = sameProjectGroup(prefix, projectName) ? suffix : `${prefix} · ${suffix}`;
         return {
           name: themeName,
           color: deterministicColor(themeName),
@@ -301,9 +305,10 @@ function deriveProjectInfo(opts: {
     const condWsMatch = /\/conductor\/workspaces\/([^/]+)\/([^/]+)/.exec(rawCwd);
     const condRepoMatch = /\/conductor\/repos\/([^/]+)/.exec(rawCwd);
     const codexWtMatch = /\/codex-worktrees\/[0-9a-f]+\/([^/]+)/i.exec(rawCwd);
-    const devMatch = /(?:\/Users\/[^/]+|\/home\/[^/]+)\/(?:Dev|Developer|Code|Projects|Repos)\/([^/]+)/i.exec(
-      rawCwd,
-    );
+    const devMatch =
+      /(?:\/Users\/[^/]+|\/home\/[^/]+)\/(?:Dev|Developer|Code|Projects|Repos)\/([^/]+)/i.exec(
+        rawCwd,
+      );
     if (wtMatch) {
       project = wtMatch[1]!;
       worktree = wtMatch[2]!;
@@ -321,7 +326,13 @@ function deriveProjectInfo(opts: {
       project = devMatch[1]!;
     } else if (!/\/imported history(?:\/|$)/i.test(rawCwd)) {
       const base = basename(rawCwd);
-      if (base && base !== "." && base !== "/" && !OPAQUE_ID_RE.test(base) && !/^\d{3,6}$/.test(base)) {
+      if (
+        base &&
+        base !== "." &&
+        base !== "/" &&
+        !OPAQUE_ID_RE.test(base) &&
+        !/^\d{3,6}$/.test(base)
+      ) {
         project = base;
       }
     }
@@ -336,7 +347,7 @@ function deriveProjectInfo(opts: {
     project = labelProj;
   }
 
-  const repoShort = opts.repo ? opts.repo.split("/")[1] ?? null : null;
+  const repoShort = opts.repo ? (opts.repo.split("/")[1] ?? null) : null;
   if (repoShort && (!project || project.toLowerCase() !== repoShort.toLowerCase())) {
     project = repoShort;
   }
@@ -353,7 +364,12 @@ function deriveProjectInfo(opts: {
   };
 }
 
-function scoreTarget(cwd: string | null, migrated: boolean, worktree: string | null, state: string) {
+function scoreTarget(
+  cwd: string | null,
+  migrated: boolean,
+  worktree: string | null,
+  state: string,
+) {
   if (!cwd) return -1000;
   let score = 0;
   if (!migrated) score += 40;
@@ -429,7 +445,10 @@ async function loadHostProjects(api: PaseoApi, serverId: string) {
 export function redactSecrets(raw: string): string {
   return raw
     .replace(/\b(sk-[A-Za-z0-9_-]{12,})\b/g, "[REDACTED_OPENAI_KEY]")
-    .replace(/\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED_GITHUB_TOKEN]")
+    .replace(
+      /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
+      "[REDACTED_GITHUB_TOKEN]",
+    )
     .replace(/\b(xox[baprs]-[A-Za-z0-9-]{12,})\b/g, "[REDACTED_SLACK_TOKEN]")
     .replace(/\bBearer\s+[A-Za-z0-9._-]{16,}\b/gi, "Bearer [REDACTED_TOKEN]")
     .replace(
@@ -661,7 +680,10 @@ export async function handleDirectHierarchy(
             const wsRes = await raceTimeout(api.workspaces.list({ page: { limit: 200 } }), 8_000);
             for (const ws of wsRes.entries ?? []) {
               if (!ws.id) continue;
-              if (ws.projectKind === "non_git" && /imported history/i.test(ws.projectDisplayName ?? "")) {
+              if (
+                ws.projectKind === "non_git" &&
+                /imported history/i.test(ws.projectDisplayName ?? "")
+              ) {
                 continue;
               }
               map.set(ws.id, {
@@ -737,7 +759,8 @@ export async function handleDirectHierarchy(
                 : agent.status === "error"
                   ? "error"
                   : "idle";
-          const fallbackName = prjMeta?.displayName ?? wsMeta?.projectName ?? wsMeta?.name ?? "Paseo chat";
+          const fallbackName =
+            prjMeta?.displayName ?? wsMeta?.projectName ?? wsMeta?.name ?? "Paseo chat";
           const cleanTitle = cleanName(agent.title) || fallbackName;
           sessions.push({
             key: `paseo:${host.serverId}.${agent.id}`,
@@ -792,7 +815,14 @@ export async function handleDirectHierarchy(
     counts: { running: number; idle: number; sleeping: number; archived: number; total: number };
     hostsMap: Map<
       string,
-      { serverId: string; label: string; count: number; activeCount: number; preferredCwd: string | null; bestScore: number }
+      {
+        serverId: string;
+        label: string;
+        count: number;
+        activeCount: number;
+        preferredCwd: string | null;
+        bestScore: number;
+      }
     >;
     candidates: Array<{ serverId: string; hostLabel: string; cwd: string; score: number }>;
     activeByCwd: Map<string, number>;
@@ -901,13 +931,16 @@ export async function handleDirectHierarchy(
     if (
       filterNeedle &&
       !g.name.toLowerCase().includes(filterNeedle) &&
-      !String(g.repo ?? "").toLowerCase().includes(filterNeedle)
+      !String(g.repo ?? "")
+        .toLowerCase()
+        .includes(filterNeedle)
     ) {
       continue;
     }
 
     g.sessions.sort((a, b) => {
-      const rank = (st: string) => (st === "running" ? 0 : st === "error" ? 1 : st === "idle" ? 2 : 3);
+      const rank = (st: string) =>
+        st === "running" ? 0 : st === "error" ? 1 : st === "idle" ? 2 : 3;
       return (
         rank(a.state) - rank(b.state) ||
         String(b.lastActivityAt ?? "").localeCompare(String(a.lastActivityAt ?? ""))
@@ -995,8 +1028,7 @@ export async function handleDirectHierarchy(
       (a, b) =>
         b.counts.running - a.counts.running ||
         b.needsYouCount - a.needsYouCount ||
-        (a.name === "General & Standalone" ? 1 : 0) -
-          (b.name === "General & Standalone" ? 1 : 0) ||
+        (a.name === "General & Standalone" ? 1 : 0) - (b.name === "General & Standalone" ? 1 : 0) ||
         b.counts.total - a.counts.total,
     );
     totalThemes += themes.length;
@@ -1065,10 +1097,7 @@ export async function handleDirectChatHistory(
   let api = opts?.api;
   if (!api) {
     const directory = await paseo.hosts.list();
-    api =
-      directory.self.serverId === serverId
-        ? paseo
-        : await paseo.hosts.client(serverId!);
+    api = directory.self.serverId === serverId ? paseo : await paseo.hosts.client(serverId!);
   }
   const ref = api.agents.ref(agentId!);
   const maxMessages = Math.min(50, Math.max(1, limit));
@@ -1110,7 +1139,7 @@ export async function handleDirectChatHistory(
     workspace: cleanName(agent?.workspaceId) ?? null,
     repo: null,
     cwd: agent?.cwd ?? null,
-    status: agent?.archivedAt ? "archived" : agent?.status ?? "idle",
+    status: agent?.archivedAt ? "archived" : (agent?.status ?? "idle"),
     prRefs: [],
     messages,
     openChat: {
@@ -1234,10 +1263,7 @@ export async function handleDirectDispatchGoal(
       hier = await handleDirectHierarchy(paseo, {});
       targetProject =
         hier.projects.find(
-          (p) =>
-            p.id === q ||
-            p.name.toLowerCase().includes(q) ||
-            q.includes(p.name.toLowerCase()),
+          (p) => p.id === q || p.name.toLowerCase().includes(q) || q.includes(p.name.toLowerCase()),
         ) ?? null;
     }
   } else if (hier.projects.length === 1) {
@@ -1270,7 +1296,11 @@ export async function handleDirectDispatchGoal(
 
   // Build validated (serverId, cwd) ownership set for targetProject.
   const ownedTargets: Array<{ serverId: string; hostLabel: string; cwd: string }> = [];
-  const addOwned = (serverId: string | null | undefined, hostLabel: string | null | undefined, cwd: string | null | undefined) => {
+  const addOwned = (
+    serverId: string | null | undefined,
+    hostLabel: string | null | undefined,
+    cwd: string | null | undefined,
+  ) => {
     const normCwd = normalizeDir(cwd);
     const sid = serverId?.trim();
     if (!sid || !normCwd) return;
@@ -1601,12 +1631,7 @@ function isSafeWsEndpoint(rawUrl: string): boolean {
     if (parsed.protocol === "wss:") return true;
     if (parsed.protocol !== "ws:") return false;
     const host = parsed.hostname.toLowerCase();
-    return (
-      host === "127.0.0.1" ||
-      host === "localhost" ||
-      host === "::1" ||
-      host === "[::1]"
-    );
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
   } catch {
     return false;
   }
@@ -1676,9 +1701,7 @@ export async function handleDirectSyncThemes(
       if (th.name === "General & Standalone") continue;
       for (const s of th.sessions) {
         if (!s.workspaceId || !/^wks_/i.test(s.workspaceId)) continue;
-        if (
-          s.paseoLabels?.some((l) => !IGNORED_PASEO_LABELS.has(l.toLowerCase()))
-        ) {
+        if (s.paseoLabels?.some((l) => !IGNORED_PASEO_LABELS.has(l.toLowerCase()))) {
           continue;
         }
         const ck = `${s.serverId}:${s.workspaceId}`;
@@ -1731,9 +1754,19 @@ export async function handleDirectSyncThemes(
     };
   }
 
-  let daemonMod: { DaemonClient: new (opts: Record<string, unknown>) => { connect(): Promise<void>; close(): Promise<void>; setWorkspaceLabel(opts: unknown): Promise<unknown> } };
+  let daemonMod: {
+    DaemonClient: new (opts: Record<string, unknown>) => {
+      connect(): Promise<void>;
+      close(): Promise<void>;
+      setWorkspaceLabel(opts: unknown): Promise<unknown>;
+    };
+  };
   let nodeMod: {
-    createHostClient: (url: string, cfg: Record<string, unknown>, budget: unknown) => {
+    createHostClient: (
+      url: string,
+      cfg: Record<string, unknown>,
+      budget: unknown,
+    ) => {
       connect(): Promise<void>;
       close(): Promise<void>;
       listHosts(): Promise<{
@@ -1743,16 +1776,21 @@ export async function handleDirectSyncThemes(
       openHostRoute(serverId: string, scopeId: string): Promise<string>;
       setWorkspaceLabel(opts: unknown): Promise<unknown>;
     };
-    createHostChannelTransport: (origin: unknown, serverId: string, scopeId: string, routeId: string) => unknown;
+    createHostChannelTransport: (
+      origin: unknown,
+      serverId: string,
+      scopeId: string,
+      routeId: string,
+    ) => unknown;
     HostTransportBudget: new () => unknown;
   };
   try {
     const daemonSpec = ["@getpaseo", "client", "internal", "daemon-client"].join("/");
     const nodeSpec = ["@getpaseo", "client", "node"].join("/");
-    [daemonMod, nodeMod] = (await Promise.all([
-      import(daemonSpec),
-      import(nodeSpec),
-    ])) as [typeof daemonMod, typeof nodeMod];
+    [daemonMod, nodeMod] = (await Promise.all([import(daemonSpec), import(nodeSpec)])) as [
+      typeof daemonMod,
+      typeof nodeMod,
+    ];
   } catch {
     return {
       ok: false,

@@ -1,21 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import {
-  Markdown,
-  Modal,
-  ScrollView,
-  TextInput,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
+import { Markdown, Modal, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { RpcOutput } from "@getpaseo/plugin";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  chatHistory,
-  hierarchy,
-  superviseThread,
-  syncThemes,
-} from "../shared/contracts";
+import { chatHistory, hierarchy, superviseThread, syncThemes } from "../shared/contracts";
 import { Button, Failure, type Styles } from "./ui";
 
 type HierarchyOutput = RpcOutput<typeof hierarchy>;
@@ -70,8 +59,7 @@ function ChatHistoryModal({
   });
 
   const sendMut = useMutation({
-    mutationFn: (text: string) =>
-      runSupervise({ key: sessionKey!, action: "custom", text }),
+    mutationFn: (text: string) => runSupervise({ key: sessionKey!, action: "custom", text }),
     onSuccess: (res) => {
       toast.show(res.message || "Delivered to session.", {
         variant: res.ok ? "success" : "warning",
@@ -87,9 +75,7 @@ function ChatHistoryModal({
 
   if (!sessionKey) return null;
 
-  const canOpenPaseo = Boolean(
-    navigation && openChat?.serverId && openChat?.agentId,
-  );
+  const canOpenPaseo = Boolean(navigation && openChat?.serverId && openChat?.agentId);
 
   return (
     <Modal
@@ -101,106 +87,102 @@ function ChatHistoryModal({
     >
       <Modal.Content>
         <View style={{ gap: 10, maxHeight: 540 }}>
-        <View style={styles.between}>
-          <Text style={styles.caption}>
-            {query.data?.cwd || sessionKey}
-            {query.data?.status ? ` · ${query.data.status}` : ""}
-          </Text>
-          {canOpenPaseo && (
-            <Button
-              label="Open in Paseo ↗"
-              variant="ghost"
-              onPress={() => {
-                onClose();
-                navigation?.openAgent({
-                  serverId: openChat!.serverId!,
-                  agentId: openChat!.agentId!,
-                });
-              }}
+          <View style={styles.between}>
+            <Text style={styles.caption}>
+              {query.data?.cwd || sessionKey}
+              {query.data?.status ? ` · ${query.data.status}` : ""}
+            </Text>
+            {canOpenPaseo && (
+              <Button
+                label="Open in Paseo ↗"
+                variant="ghost"
+                onPress={() => {
+                  onClose();
+                  navigation?.openAgent({
+                    serverId: openChat!.serverId!,
+                    agentId: openChat!.agentId!,
+                  });
+                }}
+                styles={styles}
+              />
+            )}
+          </View>
+
+          {query.isPending && <Text style={styles.muted}>Loading Paseo conversation history…</Text>}
+          {query.isError && (
+            <Failure
+              message={query.error?.message || "Could not load chat history."}
+              retry={() => void query.refetch()}
               styles={styles}
             />
           )}
-        </View>
 
-        {query.isPending && (
-          <Text style={styles.muted}>Loading Paseo conversation history…</Text>
-        )}
-        {query.isError && (
-          <Failure
-            message={query.error?.message || "Could not load chat history."}
-            retry={() => void query.refetch()}
-            styles={styles}
-          />
-        )}
-
-        {query.data && (
-          <ScrollView
-            style={{ maxHeight: 360 }}
-            contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
-          >
-            {query.data.messages.length === 0 ? (
-              <Text style={styles.muted}>
-                No messages recorded in this session tail yet.
-              </Text>
-            ) : (
-              query.data.messages.map((m, idx) => {
-                const roleLabel =
-                  m.role === "user"
-                    ? "You"
-                    : m.role === "supervisor"
-                      ? "Supervisor"
-                      : m.role === "error"
-                        ? "Error"
-                        : "Agent";
-                return (
-                  <View key={`${idx}-${m.at ?? idx}`} style={styles.decisionBox}>
-                    <View style={styles.between}>
-                      <Text style={styles.badge}>{roleLabel.toUpperCase()}</Text>
-                      {Boolean(m.at) && (
-                        <Text style={styles.caption}>
-                          {new Date(m.at!).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </Text>
-                      )}
+          {query.data && (
+            <ScrollView
+              style={{ maxHeight: 360 }}
+              contentContainerStyle={{ gap: 8, paddingVertical: 4 }}
+            >
+              {query.data.messages.length === 0 ? (
+                <Text style={styles.muted}>No messages recorded in this session tail yet.</Text>
+              ) : (
+                query.data.messages.map((m, idx) => {
+                  const roleLabel =
+                    m.role === "user"
+                      ? "You"
+                      : m.role === "supervisor"
+                        ? "Supervisor"
+                        : m.role === "error"
+                          ? "Error"
+                          : "Agent";
+                  return (
+                    <View key={`${idx}-${m.at ?? idx}`} style={styles.decisionBox}>
+                      <View style={styles.between}>
+                        <Text style={styles.badge}>{roleLabel.toUpperCase()}</Text>
+                        {Boolean(m.at) && (
+                          <Text style={styles.caption}>
+                            {new Date(m.at!).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </Text>
+                        )}
+                      </View>
+                      <Markdown>{m.text}</Markdown>
                     </View>
-                    <Markdown>{m.text}</Markdown>
-                  </View>
-                );
-              })
-            )}
-          </ScrollView>
-        )}
+                  );
+                })
+              )}
+            </ScrollView>
+          )}
 
-        <View style={styles.inlineReplyBox}>
-          <TextInput
-            accessibilityLabel="Send message to coding session"
-            placeholder="Send instruction or wake this Paseo session…"
-            placeholderTextColor={theme.colors.foregroundMuted}
-            multiline
-            maxLength={3000}
-            value={replyText}
-            onChangeText={setReplyText}
-            style={styles.compactInput}
-          />
-          <View style={styles.row}>
-            <Button
-              label={sendMut.isPending ? "Sending…" : "Send / Wake Session"}
-              variant="primary"
-              disabled={sendMut.isPending || !replyText.trim()}
-              onPress={() => sendMut.mutate(replyText.trim())}
-              styles={styles}
+          <View style={styles.inlineReplyBox}>
+            <TextInput
+              accessibilityLabel="Send message to coding session"
+              placeholder="Send instruction or wake this Paseo session…"
+              placeholderTextColor={theme.colors.foregroundMuted}
+              multiline
+              maxLength={3000}
+              value={replyText}
+              onChangeText={setReplyText}
+              style={styles.compactInput}
             />
-            <Button
-              label="Refresh"
-              variant="ghost"
-              disabled={query.isFetching}
-              onPress={() => void query.refetch()}
-              styles={styles}
-            />
+            <View style={styles.row}>
+              <Button
+                label={sendMut.isPending ? "Sending…" : "Send / Wake Session"}
+                variant="primary"
+                disabled={sendMut.isPending || !replyText.trim()}
+                onPress={() => sendMut.mutate(replyText.trim())}
+                styles={styles}
+              />
+              <Button
+                label="Refresh"
+                variant="ghost"
+                disabled={query.isFetching}
+                onPress={() => void query.refetch()}
+                styles={styles}
+              />
+            </View>
           </View>
-        </View>
         </View>
       </Modal.Content>
     </Modal>
@@ -230,8 +212,7 @@ function ThemeSessionRow({
   const toast = useToast();
 
   const sendMut = useMutation({
-    mutationFn: (text: string) =>
-      runSupervise({ key: session.key, action: "custom", text }),
+    mutationFn: (text: string) => runSupervise({ key: session.key, action: "custom", text }),
     onSuccess: (res) => {
       toast.show(res.message || "Sent to session.", {
         variant: res.ok ? "success" : "warning",
@@ -391,10 +372,7 @@ export function ThemesMapBoard({
 
   const projects = hierQuery.data?.projects ?? [];
   const activeProject = useMemo(
-    () =>
-      selectedProjectId
-        ? projects.find((p) => p.id === selectedProjectId) ?? null
-        : null,
+    () => (selectedProjectId ? (projects.find((p) => p.id === selectedProjectId) ?? null) : null),
     [projects, selectedProjectId],
   );
 
@@ -426,11 +404,7 @@ export function ThemesMapBoard({
           onPress={() => onSelectProject(null)}
           style={selectedProjectId === null ? styles.tabItemActive : styles.tabItem}
         >
-          <Text
-            style={
-              selectedProjectId === null ? styles.tabTextActive : styles.tabText
-            }
-          >
+          <Text style={selectedProjectId === null ? styles.tabTextActive : styles.tabText}>
             🌐 General Supervisor
           </Text>
         </Pressable>
@@ -477,9 +451,7 @@ export function ThemesMapBoard({
           <View style={styles.banner}>
             <View style={styles.between}>
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={styles.headline}>
-                  {activeProject.supervisorTitle}
-                </Text>
+                <Text style={styles.headline}>{activeProject.supervisorTitle}</Text>
                 <Text style={styles.caption}>
                   {[
                     activeProject.repo,
@@ -498,9 +470,7 @@ export function ThemesMapBoard({
                   styles={styles}
                 />
                 <Button
-                  label={
-                    syncMut.isPending ? "Syncing…" : "🏷️ Sync Paseo Labels"
-                  }
+                  label={syncMut.isPending ? "Syncing…" : "🏷️ Sync Paseo Labels"}
                   variant="ghost"
                   disabled={syncMut.isPending}
                   onPress={() => syncMut.mutate(activeProject.name)}
@@ -533,13 +503,7 @@ export function ThemesMapBoard({
                 onPress={() => setSelectedThemeId(null)}
                 style={!selectedThemeId ? styles.primaryPill : styles.quickChip}
               >
-                <Text
-                  style={
-                    !selectedThemeId
-                      ? styles.primaryPillText
-                      : styles.quickChipText
-                  }
-                >
+                <Text style={!selectedThemeId ? styles.primaryPillText : styles.quickChipText}>
                   All Themes ({activeProject.counts.total})
                 </Text>
               </Pressable>
@@ -549,16 +513,10 @@ export function ThemesMapBoard({
                   <Pressable
                     key={th.id}
                     accessibilityRole="button"
-                    onPress={() =>
-                      setSelectedThemeId(selected ? null : th.id)
-                    }
+                    onPress={() => setSelectedThemeId(selected ? null : th.id)}
                     style={selected ? styles.primaryPill : styles.quickChip}
                   >
-                    <Text
-                      style={
-                        selected ? styles.primaryPillText : styles.quickChipText
-                      }
-                    >
+                    <Text style={selected ? styles.primaryPillText : styles.quickChipText}>
                       {th.name} ({th.counts.total})
                     </Text>
                   </Pressable>
@@ -570,7 +528,8 @@ export function ThemesMapBoard({
           {visibleThemes.length === 0 ? (
             <View style={styles.banner}>
               <Text style={styles.muted}>
-                No sessions in {activeProject.name} yet — type below in the floating composer to start the first Paseo session in{" "}
+                No sessions in {activeProject.name} yet — type below in the floating composer to
+                start the first Paseo session in{" "}
                 {activeProject.defaultTarget?.cwd ?? activeProject.name}.
               </Text>
             </View>
@@ -584,26 +543,19 @@ export function ThemesMapBoard({
                         width: 10,
                         height: 10,
                         borderRadius: 5,
-                        backgroundColor:
-                          COLOR_HEX[th.color ?? "sky"] ?? "#38bdf8",
+                        backgroundColor: COLOR_HEX[th.color ?? "sky"] ?? "#38bdf8",
                       }}
                     />
                     <Text style={styles.headline}>{th.name}</Text>
                     <Text style={styles.caption}>
-                      {th.source === "paseo-label"
-                        ? "Paseo Label"
-                        : "Auto Theme"}
+                      {th.source === "paseo-label" ? "Paseo Label" : "Auto Theme"}
                     </Text>
                   </View>
                   <Text style={styles.caption}>
                     {[
-                      th.counts.running > 0
-                        ? `${th.counts.running} running`
-                        : null,
+                      th.counts.running > 0 ? `${th.counts.running} running` : null,
                       th.counts.idle > 0 ? `${th.counts.idle} idle` : null,
-                      th.counts.sleeping > 0
-                        ? `${th.counts.sleeping} sleeping`
-                        : null,
+                      th.counts.sleeping > 0 ? `${th.counts.sleeping} sleeping` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -635,11 +587,7 @@ export function ThemesMapBoard({
                 ACTIVE PROJECTS & WORKSTREAM THEMES ({projects.length})
               </Text>
               <Button
-                label={
-                  syncMut.isPending
-                    ? "Syncing Labels…"
-                    : "🏷️ Sync All Paseo Theme Labels"
-                }
+                label={syncMut.isPending ? "Syncing Labels…" : "🏷️ Sync All Paseo Theme Labels"}
                 variant="ghost"
                 disabled={syncMut.isPending}
                 onPress={() => syncMut.mutate(undefined)}
@@ -656,17 +604,11 @@ export function ThemesMapBoard({
                   <Text style={styles.caption}>
                     {[
                       prj.repo,
-                      prj.counts.running > 0
-                        ? `${prj.counts.running} running`
-                        : null,
+                      prj.counts.running > 0 ? `${prj.counts.running} running` : null,
                       prj.counts.idle > 0 ? `${prj.counts.idle} idle` : null,
-                      prj.counts.sleeping > 0
-                        ? `${prj.counts.sleeping} sleeping`
-                        : null,
+                      prj.counts.sleeping > 0 ? `${prj.counts.sleeping} sleeping` : null,
                       prj.counts.total === 0 ? "0 sessions (ready)" : null,
-                      prj.hosts?.length
-                        ? `on ${prj.hosts.map((h) => h.label).join(" + ")}`
-                        : null,
+                      prj.hosts?.length ? `on ${prj.hosts.map((h) => h.label).join(" + ")}` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -674,9 +616,7 @@ export function ThemesMapBoard({
                 </View>
                 <View style={styles.row}>
                   {prj.needsYouCount > 0 && (
-                    <Text style={styles.amberBannerText}>
-                      {prj.needsYouCount} waiting
-                    </Text>
+                    <Text style={styles.amberBannerText}>{prj.needsYouCount} waiting</Text>
                   )}
                   <Button
                     label="Open Channel →"
@@ -695,9 +635,7 @@ export function ThemesMapBoard({
 
               {Boolean(prj.overlaps?.length) && (
                 <View style={styles.amberBanner}>
-                  <Text style={styles.amberBannerText}>
-                    ⓘ {prj.overlaps![0]?.detail}
-                  </Text>
+                  <Text style={styles.amberBannerText}>ⓘ {prj.overlaps![0]?.detail}</Text>
                 </View>
               )}
 
@@ -721,8 +659,7 @@ export function ThemesMapBoard({
                           width: 7,
                           height: 7,
                           borderRadius: 3.5,
-                          backgroundColor:
-                            COLOR_HEX[th.color ?? "sky"] ?? "#38bdf8",
+                          backgroundColor: COLOR_HEX[th.color ?? "sky"] ?? "#38bdf8",
                         }}
                       />
                       <Text style={styles.quickChipText}>

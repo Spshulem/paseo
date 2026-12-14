@@ -75,7 +75,8 @@ export class OpenAGI {
             payload?.error,
           );
         throw new OpenAGIHttpError(
-          payload?.error || `OpenAGI request failed (${response.status}). Check OpenAGI and refresh.`,
+          payload?.error ||
+            `OpenAGI request failed (${response.status}). Check OpenAGI and refresh.`,
           response.status,
           payload?.error,
         );
@@ -110,7 +111,10 @@ export class OpenAGIEventWatcher {
     this.waiters.clear();
   }
 
-  async waitForChange(since: number, timeoutMs = 18000): Promise<{ revision: number; changed: boolean }> {
+  async waitForChange(
+    since: number,
+    timeoutMs = 18000,
+  ): Promise<{ revision: number; changed: boolean }> {
     if (this.stopped || this.revision > since) {
       return { revision: this.revision, changed: this.revision > since };
     }

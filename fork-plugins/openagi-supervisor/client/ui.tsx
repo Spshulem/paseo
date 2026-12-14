@@ -136,7 +136,12 @@ export function useStyles(theme: PluginScreenProps["theme"]) {
         opacity: 0.45,
       } as ViewStyle,
       text: { color: c.foreground, fontSize: 15, lineHeight: 21 } as TextStyle,
-      headline: { color: c.foreground, fontSize: 15, fontWeight: "600", lineHeight: 20 } as TextStyle,
+      headline: {
+        color: c.foreground,
+        fontSize: 15,
+        fontWeight: "600",
+        lineHeight: 20,
+      } as TextStyle,
       sectionTitle: {
         color: c.foregroundMuted,
         fontSize: 12,

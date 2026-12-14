@@ -14,7 +14,11 @@ export const fallbackConfig = z.object({
   // Same-provider retries after a capacity or rate-limit failure before moving down.
   capacityRetriesBeforeFallback: z.number().int().min(0).max(10),
   // A chat stays on a fallback provider at least this long before moving back up.
-  minDwellMinutes: z.number().int().min(0).max(24 * 60),
+  minDwellMinutes: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60),
 });
 export type FallbackConfig = z.infer<typeof fallbackConfig>;
 export const DEFAULT_FALLBACK: FallbackConfig = {

@@ -294,7 +294,9 @@ test("load cancels stale waiting records that are now non-retryable and prunes i
       JSON.stringify({
         version: 1,
         enabled: true,
-        cooldowns: [{ provider: "codex", nextAt: Date.UTC(2026, 10, 17), attempts: 25, probeAgentId: null }],
+        cooldowns: [
+          { provider: "codex", nextAt: Date.UTC(2026, 10, 17), attempts: 25, probeAgentId: null },
+        ],
         records: [
           {
             id: "r1",
@@ -309,7 +311,8 @@ test("load cancels stale waiting records that are now non-retryable and prunes i
             note: "waiting",
             eventKey: "e1",
             lastUserMessageAt: "old",
-            lastError: "unexpected status 503 Service Unavailable: auth_not_found: no auth available",
+            lastError:
+              "unexpected status 503 Service Unavailable: auth_not_found: no auth available",
             workspaceId: "workspace",
           },
         ],

@@ -14,13 +14,7 @@ import {
 import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
 import type { RpcInput, RpcOutput } from "@getpaseo/plugin";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import {
-  search,
-  startSession,
-  status,
-  superviseThread,
-  workspaces,
-} from "../shared/contracts";
+import { search, startSession, status, superviseThread, workspaces } from "../shared/contracts";
 import type { ActionFeedback } from "./attention";
 import { Button, Failure, type Styles } from "./ui";
 
@@ -51,11 +45,7 @@ function classifyGroup(t: ThreadRow): GroupKey {
   ) {
     return "running";
   }
-  if (
-    t.state === "waiting-ci" ||
-    t.watchGroup === "waiting" ||
-    t.ciState === "PENDING"
-  ) {
+  if (t.state === "waiting-ci" || t.watchGroup === "waiting" || t.ciState === "PENDING") {
     return "ci";
   }
   return "monitored";
@@ -130,9 +120,7 @@ function ThreadCard({
 
   const preview = snippet || thread.reason || thread.lastAgentText || null;
   const ciFailing =
-    thread.ciState === "FAILURE" ||
-    thread.ciState === "ERROR" ||
-    thread.state === "pr-not-ready";
+    thread.ciState === "FAILURE" || thread.ciState === "ERROR" || thread.state === "pr-not-ready";
 
   return (
     <View style={styles.card}>
@@ -162,10 +150,7 @@ function ThreadCard({
               {feedback.ok ? "✓ " : "⚠ "}
               {feedback.message}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => onDismissFeedback(thread.key)}
-            >
+            <Pressable accessibilityRole="button" onPress={() => onDismissFeedback(thread.key)}>
               <Text style={styles.caption}>Dismiss</Text>
             </Pressable>
           </View>
@@ -195,9 +180,7 @@ function ThreadCard({
           <Button
             label="Fix CI"
             disabled={busy}
-            onPress={() =>
-              onSupervise(thread.key, "fix_ci", { prRef: thread.prRef ?? undefined })
-            }
+            onPress={() => onSupervise(thread.key, "fix_ci", { prRef: thread.prRef ?? undefined })}
             styles={styles}
           />
         )}
@@ -345,9 +328,7 @@ function WorkspaceCard({
       <View style={styles.between}>
         <Text style={styles.headline}>{ws.name}</Text>
         {Boolean(ws.overlaps?.length) && (
-          <Text style={styles.amberBannerText}>
-            {ws.overlaps!.length} simultaneous
-          </Text>
+          <Text style={styles.amberBannerText}>{ws.overlaps!.length} simultaneous</Text>
         )}
       </View>
 
@@ -517,10 +498,7 @@ export function ActiveBoard({
     if (trimmed) void refetch();
   }, [trimmed, refetch]);
 
-  const visibleThreads = useMemo(
-    () => threads.filter((t) => t.state !== "excluded"),
-    [threads],
-  );
+  const visibleThreads = useMemo(() => threads.filter((t) => t.state !== "excluded"), [threads]);
 
   const threadByKey = useMemo(
     () => new Map(visibleThreads.map((t) => [t.key, t])),
@@ -889,7 +867,8 @@ export function PreferencesModal({
         <SettingsSection title="Learned Routine Slices">
           {preferences.autoSlices.length === 0 ? (
             <Text style={styles.muted}>
-              No routine slices automated yet. Supervisor asks before making repeated routine approvals automatic.
+              No routine slices automated yet. Supervisor asks before making repeated routine
+              approvals automatic.
             </Text>
           ) : (
             <SettingsCard>

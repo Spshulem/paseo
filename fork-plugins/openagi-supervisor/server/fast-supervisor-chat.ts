@@ -4,11 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { z } from "zod";
 import type { card, ImageAttachment, target } from "../shared/contracts";
-import {
-  deliverViaPaseo,
-  handleFallbackStartSession,
-  normalizePaseoImages,
-} from "./legacy-compat";
+import { deliverViaPaseo, handleFallbackStartSession, normalizePaseoImages } from "./legacy-compat";
 import type { OpenAGI } from "./openagi";
 import {
   getCachedDirectHierarchy,
@@ -161,7 +157,8 @@ const COORDINATOR_TOOLS = [
         },
         project: {
           type: "string",
-          description: "Optional project or repo name filter (e.g. bb-recorder, buildbetter, openAGI, AI-SEO).",
+          description:
+            "Optional project or repo name filter (e.g. bb-recorder, buildbetter, openAGI, AI-SEO).",
         },
       },
       additionalProperties: false,
@@ -257,14 +254,16 @@ const COORDINATOR_TOOLS = [
   {
     type: "function",
     name: "act_on_card",
-    description: "Act on an open Needs You decision card (reply, answer, fix_ci, defer, dismiss, merge).",
+    description:
+      "Act on an open Needs You decision card (reply, answer, fix_ci, defer, dismiss, merge).",
     parameters: {
       type: "object",
       properties: {
         cardId: { type: "string", description: "Card id from the open Needs You list." },
         op: {
           type: "string",
-          description: "Operation: reply, answer, fix_ci, defer, dismiss, merge, or merge_and_deploy.",
+          description:
+            "Operation: reply, answer, fix_ci, defer, dismiss, merge, or merge_and_deploy.",
         },
         value: { type: "string", description: "Reply text or selected option value." },
       },
@@ -401,11 +400,7 @@ function describeToolDone(
   switch (name) {
     case "find_sessions": {
       const count = typeof result.count === "number" ? result.count : 0;
-      const scope = query
-        ? ` (“${query.slice(0, 40)}”)`
-        : project
-          ? ` in #${project}`
-          : "";
+      const scope = query ? ` (“${query.slice(0, 40)}”)` : project ? ` in #${project}` : "";
       return `Searched sessions${scope} · ${count} match${count === 1 ? "" : "es"}`;
     }
     case "read_chat_history": {
@@ -420,18 +415,14 @@ function describeToolDone(
         typeof result.deliveredKey === "string" && result.deliveredKey.trim()
           ? result.deliveredKey.trim()
           : key || "session";
-      return result.ok === false
-        ? `Failed sending to ${target}`
-        : `Sent message to ${target}`;
+      return result.ok === false ? `Failed sending to ${target}` : `Sent message to ${target}`;
     }
     case "dispatch_project_goal":
       return result.ok === false
         ? `Could not route directive${project ? ` to #${project}` : ""}`
         : `Routed directive${project ? ` to #${project}` : ""}`;
     case "start_new_session":
-      return result.ok === false
-        ? "Could not start new session"
-        : "Started new Paseo session";
+      return result.ok === false ? "Could not start new session" : "Started new Paseo session";
     case "act_on_card":
       return result.ok === false
         ? "Card action halted"
@@ -598,7 +589,7 @@ export class FastSupervisorChat {
       const slice = all.slice(-50);
       return {
         messages: slice,
-        nextBefore: all.length > 50 ? slice[0]?.id ?? null : null,
+        nextBefore: all.length > 50 ? (slice[0]?.id ?? null) : null,
       };
     }
     const idx = all.findIndex((m) => m.id === before);
@@ -607,7 +598,7 @@ export class FastSupervisorChat {
     const slice = all.slice(start, idx);
     return {
       messages: slice,
-      nextBefore: start > 0 ? slice[0]?.id ?? null : null,
+      nextBefore: start > 0 ? (slice[0]?.id ?? null) : null,
     };
   }
 
@@ -622,7 +613,12 @@ export class FastSupervisorChat {
       let changed = false;
       for (const rm of remote) {
         const rmText = rm?.text;
-        if (!rm?.id || (rm.role !== "user" && rm.role !== "assistant") || typeof rmText !== "string") continue;
+        if (
+          !rm?.id ||
+          (rm.role !== "user" && rm.role !== "assistant") ||
+          typeof rmText !== "string"
+        )
+          continue;
         if (seenIds.has(rm.id)) continue;
         const rmMs = Date.parse(rm.at ?? "");
         const duplicateRecent = this.state.messages.some(
@@ -665,7 +661,10 @@ export class FastSupervisorChat {
       .catch(() => {});
   }
 
-  private snapshotDelivery(job?: DeliveryJob | null, fallbackChannel?: string | null): DeliverySnapshot {
+  private snapshotDelivery(
+    job?: DeliveryJob | null,
+    fallbackChannel?: string | null,
+  ): DeliverySnapshot {
     if (!job) {
       return {
         id: null,
@@ -1004,7 +1003,9 @@ export class FastSupervisorChat {
       requestedModel?.trim() || process.env.OPENAGI_SUPERVISOR_MODEL?.trim() || "gpt-6.2-sol";
     const IDLE_TIMEOUT_MS = 45_000;
 
-    const tryModel = async (model: string): Promise<{ status: number; json: OpenAiResponsesJson }> => {
+    const tryModel = async (
+      model: string,
+    ): Promise<{ status: number; json: OpenAiResponsesJson }> => {
       const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | null = null;
       const bumpIdle = () => {
@@ -1086,10 +1087,9 @@ export class FastSupervisorChat {
               onEvent?.({ kind: "tool_call", toolName: item.name });
             }
           } else if (type === "response.completed" || type === "response.incomplete") {
-            completed =
-              (payload.response as OpenAiResponsesJson | undefined) ?? {
-                output_text: accumulatedText,
-              };
+            completed = (payload.response as OpenAiResponsesJson | undefined) ?? {
+              output_text: accumulatedText,
+            };
             return true;
           } else if (type === "response.failed" || type === "error") {
             const errObj =
@@ -1173,9 +1173,7 @@ export class FastSupervisorChat {
       }
     }
     if (attempt.status < 200 || attempt.status >= 300) {
-      throw new Error(
-        attempt.json.error?.message || `Supervisor model HTTP ${attempt.status}`,
-      );
+      throw new Error(attempt.json.error?.message || `Supervisor model HTTP ${attempt.status}`);
     }
     return { json: attempt.json, usedModel };
   }
@@ -1218,11 +1216,11 @@ export class FastSupervisorChat {
         params.project?.trim() || (params.normChannel !== "general" ? params.normChannel : "");
       const matchedProject =
         projectFocusName && hier
-          ? hier.projects.find(
+          ? (hier.projects.find(
               (p) =>
                 p.name.toLowerCase() === projectFocusName.toLowerCase() ||
                 p.id.toLowerCase() === projectFocusName.toLowerCase(),
-            ) ?? null
+            ) ?? null)
           : null;
 
       const activeProjectSessions = matchedProject
@@ -1339,11 +1337,7 @@ export class FastSupervisorChat {
       const sessionLinks: TargetLink[] = [];
       const addLink = (link: TargetLink | null | undefined) => {
         if (!link?.serverId || !link.agentId) return;
-        if (
-          !sessionLinks.some(
-            (x) => x.serverId === link.serverId && x.agentId === link.agentId,
-          )
-        ) {
+        if (!sessionLinks.some((x) => x.serverId === link.serverId && x.agentId === link.agentId)) {
           sessionLinks.push(link);
         }
       };
@@ -1373,10 +1367,7 @@ export class FastSupervisorChat {
         flushTimer.unref?.();
       };
 
-      const conversationInput: Array<Record<string, unknown>> = [
-        ...priorHistory,
-        currentUserInput,
-      ];
+      const conversationInput: Array<Record<string, unknown>> = [...priorHistory, currentUserInput];
 
       let response: OpenAiResponsesJson | null = null;
       let usedModel = params.model?.trim() || "gpt-6.2-sol";
@@ -1616,13 +1607,8 @@ export class FastSupervisorChat {
       if (name === "find_sessions") {
         const project = typeof args.project === "string" ? args.project.trim() : "";
         const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
-        const hier = await getCachedDirectHierarchy(
-          ctx.paseo,
-          project ? { project } : {},
-        );
-        const terms = query
-          .split(/[^a-z0-9_#-]+/)
-          .filter((t) => t.length >= 2);
+        const hier = await getCachedDirectHierarchy(ctx.paseo, project ? { project } : {});
+        const terms = query.split(/[^a-z0-9_#-]+/).filter((t) => t.length >= 2);
         const all = hier.projects.flatMap((p) =>
           p.themes.flatMap((t) =>
             t.sessions.map((s) => ({
@@ -1643,7 +1629,8 @@ export class FastSupervisorChat {
             ? all.slice(0, 20)
             : all
                 .map((s) => {
-                  const hay = `${s.title} ${s.project} ${s.theme} ${s.cwd ?? ""} ${s.key}`.toLowerCase();
+                  const hay =
+                    `${s.title} ${s.project} ${s.theme} ${s.cwd ?? ""} ${s.key}`.toLowerCase();
                   const hits = terms.filter((term) => hay.includes(term)).length;
                   const exactPhrase = query.length >= 4 && hay.includes(query) ? 5 : 0;
                   return { s, score: hits * 2 + exactPhrase + (s.state === "running" ? 1 : 0) };
@@ -1657,8 +1644,7 @@ export class FastSupervisorChat {
 
       if (name === "read_chat_history") {
         const key = String(args.key ?? "").trim();
-        const limit =
-          typeof args.limit === "number" ? Math.min(30, Math.max(4, args.limit)) : 12;
+        const limit = typeof args.limit === "number" ? Math.min(30, Math.max(4, args.limit)) : 12;
         const hist = await handleDirectChatHistory(ctx.paseo, key, limit);
         if (hist.openChat) ctx.addLink(hist.openChat);
         return {
@@ -1744,10 +1730,7 @@ export class FastSupervisorChat {
             agentId: res.createdSession.agentId,
             note: null,
           });
-        } else if (
-          res.matchedSession?.openChat?.serverId &&
-          res.matchedSession.openChat.agentId
-        ) {
+        } else if (res.matchedSession?.openChat?.serverId && res.matchedSession.openChat.agentId) {
           ctx.addLink({
             app: "paseo",
             url: null,
@@ -1827,7 +1810,10 @@ export class FastSupervisorChat {
       }
 
       if (name === "list_tasks") {
-        const q = typeof args.status === "string" && args.status ? `&status=${encodeURIComponent(args.status)}` : "";
+        const q =
+          typeof args.status === "string" && args.status
+            ? `&status=${encodeURIComponent(args.status)}`
+            : "";
         return (await this.api.request(`/tasks?queue=user${q}`)) as Record<string, unknown>;
       }
 
@@ -1847,7 +1833,10 @@ export class FastSupervisorChat {
       if (name === "complete_task") {
         const id = String(args.id ?? "").trim();
         if (!id) return { ok: false, error: "id is required" };
-        return (await this.api.request(`/tasks/${encodeURIComponent(id)}/complete`, {})) as Record<string, unknown>;
+        return (await this.api.request(`/tasks/${encodeURIComponent(id)}/complete`, {})) as Record<
+          string,
+          unknown
+        >;
       }
 
       if (name === "update_task") {
@@ -1858,7 +1847,11 @@ export class FastSupervisorChat {
         if (typeof args.notes === "string") patch.notes = args.notes;
         if (typeof args.dueAt === "string") patch.dueAt = args.dueAt;
         if (typeof args.priority === "number") patch.priority = args.priority;
-        return (await this.api.requestWithMethod("PATCH", `/tasks/${encodeURIComponent(id)}`, patch)) as Record<string, unknown>;
+        return (await this.api.requestWithMethod(
+          "PATCH",
+          `/tasks/${encodeURIComponent(id)}`,
+          patch,
+        )) as Record<string, unknown>;
       }
 
       if (name === "get_today_brief") {
