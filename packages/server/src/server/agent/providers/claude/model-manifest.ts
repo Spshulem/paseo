@@ -514,7 +514,9 @@ export function normalizeClaudeRuntimeModelId(value: string | null | undefined):
       runtimeMatch[3],
       trimmed.toLowerCase().includes("[1m]"),
     );
-    if (normalizedModelId) {
+    // An eight-digit suffix can be a date on a major release. Anything
+    // else is a minor: leave unknown IDs to the session's exact model pin.
+    if (normalizedModelId || !/^\d{8}$/.test(runtimeMatch[3])) {
       return normalizedModelId;
     }
   }

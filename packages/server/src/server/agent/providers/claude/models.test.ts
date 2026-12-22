@@ -720,6 +720,14 @@ describe("normalizeClaudeRuntimeModelId", () => {
     expect(normalizeClaudeRuntimeModelId("  ")).toBeNull();
   });
 
+  it("does not report an unknown minor as the older major after SDK init", () => {
+    expect(normalizeClaudeRuntimeModelId("claude-opus-5-99")).toBeNull();
+    expect(normalizeClaudeRuntimeModelId("anthropic/claude-opus-5.99")).toBeNull();
+    expect(normalizeClaudeRuntimeModelId("us.anthropic.claude-opus-5-20260724-v1:0")).toBe(
+      "claude-opus-5",
+    );
+  });
+
   it("returns null for unrecognized strings", () => {
     expect(normalizeClaudeRuntimeModelId("gpt-5")).toBeNull();
     expect(normalizeClaudeRuntimeModelId("random")).toBeNull();
