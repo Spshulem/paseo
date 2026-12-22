@@ -8,7 +8,7 @@ import { chooseSwitch } from "./switching";
 
 const MODELS: Record<string, string> = {
   codex: "gpt-6.3-astra",
-  claude: "claude-opus-5-5",
+  claude: "claude-opus-5-6",
   antigravity: "gemini-4-neon",
 };
 
@@ -240,7 +240,7 @@ test("503 auth_not_found and 400 unknown provider for model are never scheduled 
     );
     await f.fail(
       "bad-model-tab",
-      "API Error: 400 unknown provider for model claude-opus-5-5",
+      "API Error: 400 unknown provider for model claude-opus-5-6",
       "claude",
     );
     const status = await f.scheduler.status();
@@ -357,7 +357,7 @@ test("quota on the top provider switches the chat now and sends the continuation
     const status = await f.scheduler.status();
     assert.deepEqual(
       status.fallback.chats.map((c) => [c.agentId, c.home, c.current, c.currentModel, c.reason]),
-      [["a", "codex", "claude", "claude-opus-5-5", "quota"]],
+      [["a", "codex", "claude", "claude-opus-5-6", "quota"]],
     );
     assert.equal(status.retries[0].fallback?.current, "claude");
     assert.equal(status.retries[0].provider, "claude");
@@ -525,7 +525,7 @@ test("saved version 1 schedules without fallback settings load with the defaults
       config.priority.map((p) => [p.provider, p.model]),
       [
         ["codex", "gpt-6.3-astra"],
-        ["claude", "claude-opus-5-5"],
+        ["claude", "claude-opus-5-6"],
         ["antigravity", "gemini-4-neon"],
       ],
     );

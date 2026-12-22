@@ -39,9 +39,20 @@ export const CLAUDE_ULTRACODE_THINKING_OPTION_ID = "ultracode";
 
 export const CLAUDE_MODEL_MANIFEST = [
   {
+    id: "claude-opus-5-6",
+    label: "Opus 5.6",
+    description: "Opus 5.6 · Latest release",
+    defaultPriority: 4,
+    minimumClaudeCodeVersion: "2.1.354",
+    defaultThinkingOptionId: "medium",
+    contextWindowMaxTokens: 1_000_000,
+    effortLevels: CLAUDE_EFFORT_LEVELS.xhigh,
+  },
+  {
     id: "claude-opus-5-5",
+    legacy: true,
     label: "Opus 5.5",
-    description: "Opus 5.5 · Latest release",
+    description: "Opus 5.5 · Previous release",
     defaultPriority: 3,
     minimumClaudeCodeVersion: "2.1.280",
     defaultThinkingOptionId: "medium",

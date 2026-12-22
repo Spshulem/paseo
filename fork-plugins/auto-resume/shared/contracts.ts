@@ -25,7 +25,7 @@ export const DEFAULT_FALLBACK: FallbackConfig = {
   enabled: true,
   priority: [
     { provider: "codex", model: "gpt-6.3-astra" },
-    { provider: "claude", model: "claude-opus-5-5" },
+    { provider: "claude", model: "claude-opus-5-6" },
     { provider: "antigravity", model: "gemini-4-neon" },
   ],
   capacityRetriesBeforeFallback: 1,

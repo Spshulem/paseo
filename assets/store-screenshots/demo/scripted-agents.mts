@@ -55,8 +55,8 @@ const MODELS: Record<string, AgentModelDefinition[]> = {
   claude: [
     {
       provider: "claude",
-      id: "claude-opus-5-5",
-      label: "Opus 5.5",
+      id: "claude-opus-5-6",
+      label: "Opus 5.6",
       isDefault: true,
       thinkingOptions: [
         { id: "medium", label: "Medium", isDefault: true },
