@@ -55,7 +55,7 @@ const EXPECTED_CLAUDE_MODELS = [
   {
     id: "claude-opus-5-5",
     model: "Opus 5.5",
-    descriptionFragment: "Latest release",
+    descriptionFragment: "Previous release",
   },
   {
     id: "claude-opus-5",
@@ -202,6 +202,13 @@ function assertClaudeModels(data: ProviderModel[]): void {
       (actualModel.description ?? "").includes(expectedModel.descriptionFragment),
       `${expectedModel.id} description should mention ${expectedModel.descriptionFragment}`,
     );
+  }
+
+  // Pre-2.1.354 Claude Code installations do not expose 5.6.
+  const opus56 = byId.get("claude-opus-5-6");
+  if (opus56) {
+    assert.strictEqual(opus56.model, "Opus 5.6");
+    assert.match(opus56.description ?? "", /Latest release/);
   }
 
   const fable52Index = data.findIndex((model) => model.id === "claude-fable-5-2");
