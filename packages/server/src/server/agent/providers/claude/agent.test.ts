@@ -511,7 +511,8 @@ describe("ClaudeAgentClient.fetchCatalog", () => {
         force: false,
       });
 
-      expect(models.find((model) => model.isDefault)?.id).toBe("claude-opus-5-5");
+      expect(models.find((model) => model.isDefault)?.id).toBe("claude-opus-5-6");
+      expect(models.map((model) => model.id)).toContain("claude-opus-5-5");
       expect(models.map((model) => model.id)).toContain("claude-fable-5");
     } finally {
       await fs.rm(emptyConfigDir, { recursive: true, force: true });
@@ -3645,6 +3646,23 @@ describe("ClaudeAgentSession context window usage", () => {
     }
     return events;
   }
+
+  test("keeps an explicit model pin when Claude reports a generic runtime family", async () => {
+    const session = await createSessionForTurns(
+      [[{ ...createInitMessage(), model: "claude-opus-5" }, createSuccessResult()]],
+      { model: "claude-opus-5-6" },
+    );
+
+    try {
+      await collectStreamEvents(session);
+      expect(await session.getRuntimeInfo()).toMatchObject({
+        model: "claude-opus-5-6",
+        extra: { runtimeModel: "claude-opus-5" },
+      });
+    } finally {
+      await session.close();
+    }
+  });
 
   function createQueryFactoryForTurns(
     turns: Array<Array<Record<string, unknown>>>,

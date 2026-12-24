@@ -6082,7 +6082,15 @@ class ClaudeAgentSession implements AgentSession {
         "Captured runtime model from SDK init",
       );
       if (normalizedRuntimeModel) {
-        this.lastOptionsModel = normalizedRuntimeModel;
+        // Claude Code can report a generic runtime family ID (for example
+        // `claude-opus-5`) after Paseo opened the session with a concrete
+        // release pin (`claude-opus-5-6`). Keep the explicit selection as the
+        // persisted/reopen model and expose the provider-reported value in
+        // `runtimeModel` below. Replacing the pin here makes the next picker
+        // open select the older family model again.
+        if (!this.config.model && !this.lastOptionsModel) {
+          this.lastOptionsModel = normalizedRuntimeModel;
+        }
       } else if (!this.lastOptionsModel) {
         this.lastOptionsModel = this.config.model ?? null;
       }

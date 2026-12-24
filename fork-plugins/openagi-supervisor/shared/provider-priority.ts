@@ -9,7 +9,7 @@ export type PaseoFailoverOwner = "auto-resume" | "openagi";
 
 export const DEFAULT_PROVIDER_PRIORITY: readonly PriorityEntry[] = [
   { provider: "codex", model: "gpt-6.3-astra" },
-  { provider: "claude", model: "claude-opus-5-5" },
+  { provider: "claude", model: "claude-opus-5-6" },
   { provider: "antigravity", model: "gemini-4-neon" },
 ];
 
