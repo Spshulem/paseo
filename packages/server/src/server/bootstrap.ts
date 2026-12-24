@@ -1825,7 +1825,7 @@ async function assemblePaseoDaemon({
           voiceOnly: options?.voiceOnly,
         }),
         // Provider-launched sessions get a tiny discovery surface. The full policy-filtered
-        // catalog is fetched in search results and executed through the router, so Claude/Codex
+        // catalog is fetched in search results and executed through the router, so coding agents
         // do not pay for every schema on every turn. Top-level MCP clients keep the direct catalog.
         lazyToolLoading: callerAgentId !== undefined && !options?.voiceOnly,
       });
