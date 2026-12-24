@@ -90,7 +90,7 @@ const EXPECTED_CLAUDE_MODELS = [
   {
     id: "claude-sonnet-5-5",
     model: "Sonnet 5.5",
-    descriptionFragment: "Best for everyday tasks",
+    descriptionFragment: "Previous release",
   },
   {
     id: "claude-sonnet-5",
