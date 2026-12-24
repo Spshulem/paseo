@@ -3647,6 +3647,23 @@ describe("ClaudeAgentSession context window usage", () => {
     return events;
   }
 
+  test("keeps an explicit model pin when Claude reports a generic runtime family", async () => {
+    const session = await createSessionForTurns(
+      [[{ ...createInitMessage(), model: "claude-opus-5" }, createSuccessResult()]],
+      { model: "claude-opus-5-6" },
+    );
+
+    try {
+      await collectStreamEvents(session);
+      expect(await session.getRuntimeInfo()).toMatchObject({
+        model: "claude-opus-5-6",
+        extra: { runtimeModel: "claude-opus-5" },
+      });
+    } finally {
+      await session.close();
+    }
+  });
+
   function createQueryFactoryForTurns(
     turns: Array<Array<Record<string, unknown>>>,
     options?: QueryFactoryForTurnsOptions,
