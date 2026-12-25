@@ -466,7 +466,10 @@ describe("agent MCP end-to-end (offline)", () => {
       expect(agentToken).toBeTruthy();
       const agentClient = await createMcpClient(mcpUrl, agentToken!);
       try {
-        const listed = await agentClient.callTool({ name: "list_workspaces", args: {} });
+        const listed = await agentClient.callTool({
+          name: "paseo_tool_call",
+          args: { name: "list_workspaces", arguments: {} },
+        });
         expect(listed.isError).not.toBe(true);
       } finally {
         await agentClient.close();
@@ -614,7 +617,13 @@ describe("agent MCP end-to-end (offline)", () => {
         }),
       );
       try {
-        return (await agentClient.listTools()).tools.map((tool) => tool.name);
+        const result = await agentClient.callTool({
+          name: "paseo_tool_search",
+          arguments: { query: "create_", limit: 20 },
+        });
+        expect(result.isError).not.toBe(true);
+        const catalog = result.structuredContent as { tools: Array<{ name: string }> };
+        return catalog.tools.map((tool) => tool.name);
       } finally {
         await agentClient.close();
       }

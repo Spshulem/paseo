@@ -355,7 +355,10 @@ export async function delegateFleetThroughMcp() {
     await workspace.cleanup();
   };
   const call = async (name: string, args: Record<string, unknown> = {}) => {
-    const response = await mcp.callTool({ name, arguments: args });
+    const response = await mcp.callTool({
+      name: "paseo_tool_call",
+      arguments: { name, arguments: args },
+    });
     expect(response, name).not.toMatchObject({ isError: true });
     return z.record(z.string(), z.unknown()).parse(response.structuredContent);
   };

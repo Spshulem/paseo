@@ -21,6 +21,11 @@ import {
 
 const cleanup: (() => Promise<unknown>)[] = [];
 
+// Agent callers get the lazy catalog; the owner connection still calls tools directly.
+function callAgentTool(client: Client, tool: { name: string; arguments: Record<string, unknown> }) {
+  return client.callTool({ name: "paseo_tool_call", arguments: tool });
+}
+
 function mcpTransport(
   host: Pick<TestPaseoDaemon, "port" | "paseoHome">,
   callerAgentId?: string,
@@ -1615,7 +1620,7 @@ test(
     const mcp = new Client({ name: "fleet-delegation", version: "1" });
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
-    const result = await mcp.callTool({ name: "list_hosts", arguments: {} });
+    const result = await callAgentTool(mcp, { name: "list_hosts", arguments: {} });
     expect(result.isError).not.toBe(true);
     expect(result.structuredContent).toMatchObject({
       self: { serverId: directory.self.serverId },
@@ -1624,7 +1629,7 @@ test(
       ],
     });
     const call = async (name: string, args: Record<string, unknown>) => {
-      const response = await mcp.callTool({ name, arguments: args });
+      const response = await callAgentTool(mcp, { name, arguments: args });
       expect(response.isError, JSON.stringify(response)).not.toBe(true);
       return z.record(z.string(), z.unknown()).parse(response.structuredContent);
     };
@@ -1809,7 +1814,7 @@ test(
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
     const call = async (name: string, args: Record<string, unknown>) => {
-      const response = await mcp.callTool({ name, arguments: args });
+      const response = await callAgentTool(mcp, { name, arguments: args });
       expect(response.isError, JSON.stringify(response)).not.toBe(true);
       return z.record(z.string(), z.unknown()).parse(response.structuredContent);
     };
@@ -1914,7 +1919,7 @@ test(
     };
     const parentMcp = await caller(a, parent.id);
     const childMcp = await caller(b, child.id);
-    const task = await parentMcp.callTool({
+    const task = await callAgentTool(parentMcp, {
       name: "send_agent_prompt",
       arguments: { serverId: bId, agentId: child.id, prompt: "Do the delegated task" },
     });
@@ -1933,7 +1938,7 @@ test(
     // An idle recipient must not report old idle as completion of its queued task.
     expect((await destination.client.waitForFinish(child.id, 50)).status).toBe("timeout");
     await childStarted.promise;
-    const report = await childMcp.callTool({
+    const report = await callAgentTool(childMcp, {
       name: "send_agent_prompt",
       arguments: {
         serverId: aId,
@@ -2003,7 +2008,7 @@ test(
     expect(parentPrompts).toHaveLength(2);
 
     // A follow-up turn that finishes without calling send_agent_prompt still sends automatic completion.
-    const followUp = await parentMcp.callTool({
+    const followUp = await callAgentTool(parentMcp, {
       name: "send_agent_prompt",
       arguments: { serverId: bId, agentId: child.id, prompt: "Finish without reporting" },
     });
@@ -2158,7 +2163,7 @@ test(
     const mcp = new Client({ name: "durable-remote-parent", version: "1" });
     await mcp.connect(mcpTransport(a, parent.id));
     cleanup.push(() => mcp.close());
-    const response = await mcp.callTool({
+    const response = await callAgentTool(mcp, {
       name: "create_agent",
       arguments: {
         serverId: remoteId,
@@ -2228,7 +2233,7 @@ test(
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
     const remoteMode = async (provider: string, settings?: { modeId: string }) => {
-      const response = await mcp.callTool({
+      const response = await callAgentTool(mcp, {
         name: "create_agent",
         arguments: {
           serverId: directory.hosts[0]!.serverId,
@@ -2282,7 +2287,7 @@ test(
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
 
-    const created = await mcp.callTool({
+    const created = await callAgentTool(mcp, {
       name: "create_agent",
       arguments: {
         serverId,
@@ -2300,7 +2305,7 @@ test(
       config: { provider: "codex/gpt-5.4", modeId: "auto" },
       title: "Remote codex",
     });
-    const sent = await mcp.callTool({
+    const sent = await callAgentTool(mcp, {
       name: "send_agent_prompt",
       arguments: { serverId, agentId: unrelated.id, prompt: "Go", sessionMode: "careful" },
     });
@@ -2350,7 +2355,7 @@ test(
     const mcp = new Client({ name: "permission-parent", version: "1" });
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
-    const response = await mcp.callTool({
+    const response = await callAgentTool(mcp, {
       name: "create_agent",
       arguments: {
         serverId: directory.hosts[0]!.serverId,
@@ -2431,7 +2436,7 @@ test(
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
     await origin.paseo.hosts.update(saved.registrationId, { enabled: false });
-    const response = await mcp.callTool({
+    const response = await callAgentTool(mcp, {
       name: "send_agent_prompt",
       arguments: { serverId, agentId: child.id, prompt: "Never sent" },
     });
@@ -2491,7 +2496,7 @@ test.each(["removed", "disabled"] as const)(
     const mcp = new Client({ name: "removed-host-parent", version: "1" });
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
-    const response = await mcp.callTool({
+    const response = await callAgentTool(mcp, {
       name: "create_agent",
       arguments: {
         serverId,
@@ -2820,7 +2825,7 @@ test.each([false, true])(
     const mcp = new Client({ name: "closed-target-caller", version: "1" });
     await mcp.connect(mcpTransport(a, parent.id));
     cleanup.push(() => mcp.close());
-    const result = await mcp.callTool({
+    const result = await callAgentTool(mcp, {
       name: "send_agent_prompt",
       arguments: { serverId: remoteId, agentId: child.id, prompt: "Finish the new task" },
     });
@@ -3077,7 +3082,7 @@ test(
     cleanup.push(() => mcp.close());
     await mcp.connect(mcpTransport(a, parent.id));
 
-    const status = await mcp.callTool({
+    const status = await callAgentTool(mcp, {
       name: "get_agent_status",
       arguments: { serverId, agentId: shortId },
     });
@@ -3087,14 +3092,14 @@ test(
       snapshot: { id: child.id, title: "ShortId remote child" },
     });
 
-    const prompted = await mcp.callTool({
+    const prompted = await callAgentTool(mcp, {
       name: "send_agent_prompt",
       arguments: { serverId, agentId: shortId, prompt: "REMOTE_SHORTID_MARKER" },
     });
     expect(prompted.isError, JSON.stringify(prompted)).not.toBe(true);
     await destination.client.waitForFinish(child.id, 10000);
 
-    const activity = await mcp.callTool({
+    const activity = await callAgentTool(mcp, {
       name: "get_agent_activity",
       arguments: { serverId, agentId: shortId },
     });

@@ -3,7 +3,7 @@ import { test, expect } from "../../app/e2e/support/fixtures";
 import { gotoAppShell } from "../../app/e2e/support/helpers/app";
 
 // Windows and Linux draw their window controls top-right, while the desktop sidebar's
-// 36pt top bar acts as a window-drag surface (with interactive buttons marked no-drag)
+// 36pt top bar acts as a window-drag surface. The menu opts out and navigation rows sit below it.
 // above the workspace list.
 const CUSTOM_CHROME_HOSTS = [
   { platform: "linux", windowChromeMode: "custom-linux" },
@@ -46,13 +46,21 @@ async function sidebarDragGeometry(page: Page) {
       const overSidebar = rect.left < contentRect.right && rect.right > contentRect.left;
       if (overSidebar && rect.height > 0) dragRegions.push({ top: rect.top, bottom: rect.bottom });
     }
-    const buttonAppRegions = ["menu-button", "sidebar-search", "sidebar-global-new-workspace"].map(
-      (testID) => {
-        const button = document.querySelector<HTMLElement>(`[data-testid="${testID}"]`);
-        return button ? getComputedStyle(button).getPropertyValue("-webkit-app-region") : null;
-      },
-    );
-    return { contentTop: contentRect.top, dragRegions, buttonAppRegions };
+    const menu = document.querySelector<HTMLElement>('[data-testid="menu-button"]')!;
+    const navigation = ["sidebar-search", "sidebar-global-new-workspace"].map((testID) => {
+      const button = document.querySelector<HTMLElement>(`[data-testid="${testID}"]`);
+      if (!button) throw new Error("Missing sidebar action: " + testID);
+      return {
+        top: button.getBoundingClientRect().top,
+        region: getComputedStyle(button).getPropertyValue("-webkit-app-region"),
+      };
+    });
+    return {
+      contentTop: contentRect.top,
+      dragRegions,
+      menuRegion: getComputedStyle(menu).getPropertyValue("-webkit-app-region"),
+      navigation,
+    };
   });
 }
 
@@ -71,7 +79,13 @@ for (const host of CUSTOM_CHROME_HOSTS) {
       for (const region of geometry.dragRegions) {
         expect(region.bottom).toBeLessThanOrEqual(geometry.contentTop + 1);
       }
-      expect(geometry.buttonAppRegions).toEqual(["no-drag", "no-drag", "no-drag"]);
+      expect(geometry.menuRegion).toBe("no-drag");
+      for (const action of geometry.navigation) {
+        expect(action.region).not.toBe("drag");
+        for (const region of geometry.dragRegions) {
+          expect(action.top).toBeGreaterThanOrEqual(region.bottom - 1);
+        }
+      }
     });
   });
 }

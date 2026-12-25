@@ -1,5 +1,6 @@
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { ArchivedWorkspacePayload } from "@getpaseo/protocol/messages";
+import { ToastProvider } from "@/contexts/toast-context";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -312,12 +313,14 @@ function mountCommandCenter(screen?: ReactNode, options: { compactBottomSheet?: 
     <SafeAreaInsetsContext.Provider value={ZERO_INSETS}>
       <I18nextProvider i18n={i18n}>
         <QueryClientProvider client={queryClient}>
-          <CoreRegistriesProvider>
-            <CommandCenterProvider>
-              {screen}
-              {commandCenter}
-            </CommandCenterProvider>
-          </CoreRegistriesProvider>
+          <ToastProvider>
+            <CoreRegistriesProvider>
+              <CommandCenterProvider>
+                {screen}
+                {commandCenter}
+              </CommandCenterProvider>
+            </CoreRegistriesProvider>
+          </ToastProvider>
         </QueryClientProvider>
       </I18nextProvider>
     </SafeAreaInsetsContext.Provider>,

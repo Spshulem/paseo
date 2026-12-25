@@ -2,6 +2,7 @@ import { useMemo, useState, useCallback, useEffect, type ReactElement } from "re
 import { View, Text } from "react-native";
 import { useIsFocused } from "expo-router/react-navigation";
 import { router } from "expo-router";
+import { useIsCompactFormFactor } from "@/constants/layout";
 import { StyleSheet, useUnistyles } from "react-native-unistyles";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import Import from "lucide-react-native/icons/import";
@@ -37,8 +38,9 @@ function SessionHostErrorsBanner({
   errors: AgentHistoryHostError[];
   t: TFunction;
 }): ReactElement {
+  const compact = useIsCompactFormFactor();
   return (
-    <View style={styles.errorsBannerWrap}>
+    <View style={[styles.errorsBannerWrap, styles.gutters(compact)]}>
       <View style={styles.errorsBanner} testID="sessions-host-errors">
         {errors.map((error) => (
           <Text key={error.serverId} style={styles.errorsBannerText}>
@@ -72,6 +74,7 @@ export function SessionsScreen() {
 }
 
 function SessionsScreenContent() {
+  const compact = useIsCompactFormFactor();
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   const importSession = useImportSession();
@@ -155,7 +158,7 @@ function SessionsScreenContent() {
     <View style={styles.container}>
       <MenuHeader title={t("sessions.title")} />
       {showFilterRow ? (
-        <View style={styles.filterContainer}>
+        <View style={[styles.filterContainer, styles.gutters(compact)]}>
           {isSearchSupported ? (
             <SearchField
               value={searchInput}
@@ -230,14 +233,13 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     backgroundColor: theme.colors.surface0,
   },
+  gutters: (compact: boolean) => ({
+    paddingHorizontal: compact ? theme.spacing[3] : theme.spacing[6],
+  }),
   filterContainer: {
     flexDirection: "row",
     alignItems: "center",
     gap: theme.spacing[2],
-    paddingHorizontal: {
-      xs: theme.spacing[3],
-      md: theme.spacing[6],
-    },
     paddingTop: theme.spacing[4],
   },
   emptyContainer: {
@@ -265,10 +267,6 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.base,
   },
   errorsBannerWrap: {
-    paddingHorizontal: {
-      xs: theme.spacing[3],
-      md: theme.spacing[6],
-    },
     paddingTop: theme.spacing[3],
   },
   errorsBanner: {

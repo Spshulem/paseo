@@ -1579,13 +1579,16 @@ export class HubRelationshipHarness {
     await client.connect(transport);
     try {
       const result = await client.callTool({
-        name: "create_agent",
+        name: "paseo_tool_call",
         arguments: {
-          provider: input.provider,
-          title: input.title,
-          initialPrompt: input.initialPrompt,
-          ...(input.notifyOnFinish !== undefined ? { notifyOnFinish: input.notifyOnFinish } : {}),
-          ...(input.modeId ? { settings: { modeId: input.modeId } } : {}),
+          name: "create_agent",
+          arguments: {
+            provider: input.provider,
+            title: input.title,
+            initialPrompt: input.initialPrompt,
+            ...(input.notifyOnFinish !== undefined ? { notifyOnFinish: input.notifyOnFinish } : {}),
+            ...(input.modeId ? { settings: { modeId: input.modeId } } : {}),
+          },
         },
       });
       if (result.isError) {

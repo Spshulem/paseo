@@ -1132,10 +1132,8 @@ describe("Phone sidebar usage strip", () => {
     await expect.poll(() => container.querySelector('[data-testid="sidebar-usage"]')).toBeNull();
     const leadingLine = container.querySelector<HTMLElement>('[data-testid="sidebar-phone-logo"]')!
       .parentElement!.parentElement!;
-    const workspacesHeader = container.querySelector<HTMLElement>(
-      '[data-testid="sidebar-workspaces-section-header"]',
-    )!;
-    expect(workspacesHeader.getBoundingClientRect().top).toBeCloseTo(
+    const navRows = container.querySelector<HTMLElement>('[data-testid="sidebar-nav-rows"]')!;
+    expect(navRows.getBoundingClientRect().top).toBeCloseTo(
       leadingLine.getBoundingClientRect().bottom +
         parseFloat(getComputedStyle(leadingLine).marginBottom),
       0.5,

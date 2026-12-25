@@ -878,9 +878,9 @@ describe("workspace project recovery", () => {
     const original = createPersistedWorkspaceRecord({
       workspaceId: "original-workspace",
       projectId: "original-project",
-      cwd: "/repo/worktree",
-      worktreeRoot: "/repo/worktree",
-      mainRepoRoot: "/repo/main",
+      cwd: path.join(directory, "worktree"),
+      worktreeRoot: path.join(directory, "worktree"),
+      mainRepoRoot: path.join(directory, "main"),
       kind: "worktree",
       displayName: "Original",
       createdAt: "2026-01-01",
@@ -912,7 +912,7 @@ describe("workspace project recovery", () => {
     });
     expect(
       plan.projects.map((project) => ({ id: project.projectId, root: project.rootPath })),
-    ).toEqual([{ id: "original-project", root: "/repo/main" }]);
+    ).toEqual([{ id: "original-project", root: path.join(directory, "main") }]);
     await projects.upsert(plan.projects[0]);
     await applyWorkspaceProjectRecovery({ plan, projects, workspaces });
     await applyWorkspaceProjectRecovery({ plan, projects, workspaces });
