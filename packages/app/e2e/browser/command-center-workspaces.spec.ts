@@ -19,6 +19,7 @@ import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
 import { seedRunningMockAgentWorkspace, openAgentRoute } from "../support/helpers/mock-agent";
 import { buildHostWorkspaceRoute } from "@/utils/host-routes";
+import { approveClientPluginsInUi } from "../support/helpers/plugin-execution-approval";
 import { pluginRequirements } from "../support/helpers/plugin-fixture";
 import { connectNewWorkspaceDaemonClient } from "../support/helpers/new-workspace";
 
@@ -395,6 +396,7 @@ export default function contribute(server) {
     await pluginClient.installDirectoryPlugin(searchDirectory);
     searchInstalled = true;
     await gotoAppShell(page);
+    await approveClientPluginsInUi(page, ["paseo-conversation-search"]);
     for (const width of [1200, 390]) {
       await page.setViewportSize({ width, height: 844 });
       if (width === 390) await page.getByRole("button", { name: "Open menu", exact: true }).click();

@@ -2067,26 +2067,27 @@ describe("reciprocal finish subscriptions and finish-notice origin tracking", ()
 
     const a = await first.createAgent("Agent A");
     const b = await first.createAgent("Agent B");
+    try {
+      await first.sendHumanPrompt(a.id, "A task", "queue");
+      await first.sendHumanPrompt(b.id, "B task", "queue");
+      await first.tickTimers();
+      await until(() => a.session.turns.length === 1 && b.session.turns.length === 1);
 
-    await first.sendHumanPrompt(a.id, "A task", "queue");
-    await first.sendHumanPrompt(b.id, "B task", "queue");
-    await first.tickTimers();
-    await until(() => a.session.turns.length === 1 && b.session.turns.length === 1);
+      await first.sendAgentPrompt(a.id, b.id, "Ask B", "queue");
+      await first.sendAgentPrompt(b.id, a.id, "Ask A", "queue");
+      a.session.completeTurn("A turn 1 done");
+      b.session.completeTurn("B turn 1 done");
+      await first.tickTimers();
+      await until(() => a.session.turns.length === 2 && b.session.turns.length === 2);
 
-    await first.sendAgentPrompt(a.id, b.id, "Ask B", "queue");
-    await first.sendAgentPrompt(b.id, a.id, "Ask A", "queue");
-    a.session.completeTurn("A turn 1 done");
-    b.session.completeTurn("B turn 1 done");
-    await first.tickTimers();
-    await until(() => a.session.turns.length === 2 && b.session.turns.length === 2);
-
-    // B finishes Turn 2 while A is running Turn 2 -> finish notice queued on A in SQLite before restart.
-    b.session.completeTurn("B done before restart");
-    await expect
-      .poll(async () => (await first.delivery.list(a.id)).items.length, { timeout: 3000 })
-      .toBe(1);
-    expect((await first.delivery.list(a.id)).items[0]?.source?.kind).toBe("agent-notification");
-    await first.close();
+      // B finishes Turn 2 while A is running Turn 2 -> finish notice queued on A in SQLite before restart.
+      b.session.completeTurn("B done before restart");
+      await expect
+        .poll(async () => (await first.delivery.list(a.id)).items, { timeout: 3000 })
+        .toMatchObject([{ source: { kind: "agent-notification" } }]);
+    } finally {
+      await first.close();
+    }
 
     // Reopen daemon against the same home & SQLite database, holding resume so we can inspect the restored queue.
     const resumed = deferred<void>();

@@ -311,7 +311,10 @@ async function callPaseoToolAs(
     ),
   );
   try {
-    const response = await mcp.callTool({ name, arguments: args });
+    const response = await mcp.callTool({
+      name: "paseo_tool_call",
+      arguments: { name, arguments: args },
+    });
     expect(response, name).not.toMatchObject({ isError: true });
     return response.structuredContent as Record<string, unknown>;
   } finally {
