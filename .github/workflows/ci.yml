@@ -383,7 +383,9 @@ jobs:
     name: server-tests (macos-latest, file observation)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.full != 'false' || needs.changes.outputs.server != 'false') }}
-    runs-on: macos-latest
+    # Pin the file-observation lane to the currently available image. The
+    # moving macos-latest alias was left queued without a runner on PR #3.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

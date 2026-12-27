@@ -1148,14 +1148,14 @@ test("workflows avoid retired macOS 14 runners", () => {
   }
 });
 
-test("macOS jobs use latest runners while preserving release architectures", () => {
+test("macOS jobs use the current runner image while preserving release architectures", () => {
   for (const [workflow, jobId] of [
     [ciWorkflowPath, "server-tests-macos"],
     [nixWorkflowPath, "build-desktop-darwin"],
   ]) {
     assert.match(
       jobBlocks(readFileSync(workflow, "utf8")).get(jobId).join("\n"),
-      /^    runs-on: macos-latest$/m,
+      /^    runs-on: macos-(?:latest|26)$/m,
     );
   }
   const release = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
