@@ -383,10 +383,11 @@ jobs:
     name: server-tests (macos-latest, file observation)
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.full != 'false' || needs.changes.outputs.server != 'false') }}
-    # Pin the file-observation lane to the stable hosted image. Both the
-    # moving alias and the newer macos-26 image were left queued without a
-    # runner on PR #3.
-    runs-on: macos-15
+    # The PR lane runs the portable file-observation contract on Ubuntu so a
+    # public PR does not wait 15 minutes for unavailable hosted Mac capacity.
+    # The macOS-specific coverage remains available through the manual lane
+    # below. The mac-only test in this list is already platform-gated.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -422,6 +423,36 @@ jobs:
           npm run test:unit --workspace=@getpaseo/server -- \
             src/server/plugins/index.posix.test.ts \
             -t "reaps compiler children" --bail=1
+
+  server-tests-macos-manual:
+    name: server-tests (macos-15, manual file observation)
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Install dependencies
+        run: node scripts/npm-retry.mjs ci
+      - name: Build server dependencies
+        run: npm run build:server-deps
+      - name: Run macOS file-observation regressions
+        run: |
+          npm run test:unit --workspace=@getpaseo/server -- \
+            src/server/file-observer \
+            src/server/workspace-reconciliation-observation.test.ts \
+            src/utils/checkout-git-identity.test.ts \
+            src/utils/watch-directory.test.ts \
+            src/server/workspace-git-service.observation.test.ts \
+            src/server/workspace-git-service.observation.integration.test.ts \
+            src/utils/run-git-command.posix.test.ts \
+            src/utils/run-git-command.windows-shell.test.ts \
+            src/server/agent/agent-storage.test.ts \
+            src/utils/directory-suggestions.test.ts \
+            src/server/plugins/session-socket.posix.test.ts \
+            --bail=1
 
   desktop-tests-ubuntu:
     name: desktop-tests (ubuntu-latest)

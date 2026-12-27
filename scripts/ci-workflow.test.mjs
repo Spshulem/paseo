@@ -1148,16 +1148,14 @@ test("workflows avoid retired macOS 14 runners", () => {
   }
 });
 
-test("macOS jobs use the current runner image while preserving release architectures", () => {
-  for (const [workflow, jobId] of [
-    [ciWorkflowPath, "server-tests-macos"],
-    [nixWorkflowPath, "build-desktop-darwin"],
-  ]) {
-    assert.match(
-      jobBlocks(readFileSync(workflow, "utf8")).get(jobId).join("\n"),
-      /^    runs-on: macos-(?:latest|15|26)$/m,
-    );
-  }
+test("file observation has a portable PR lane and a manual macOS lane", () => {
+  const ciJobs = jobBlocks(readFileSync(ciWorkflowPath, "utf8"));
+  assert.match(ciJobs.get("server-tests-macos").join("\n"), /^    runs-on: ubuntu-latest$/m);
+  assert.match(ciJobs.get("server-tests-macos-manual").join("\n"), /^    runs-on: macos-15$/m);
+  assert.match(
+    jobBlocks(readFileSync(nixWorkflowPath, "utf8")).get("build-desktop-darwin").join("\n"),
+    /^    runs-on: macos-(?:latest|15|26)$/m,
+  );
   const release = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
   assert.match(release, /runner: macos-latest\n\s+electron_arch: arm64/);
   // GitHub has no standard macos-latest-intel alias; use the newest Intel image.
