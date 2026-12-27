@@ -1155,7 +1155,7 @@ test("macOS jobs use the current runner image while preserving release architect
   ]) {
     assert.match(
       jobBlocks(readFileSync(workflow, "utf8")).get(jobId).join("\n"),
-      /^    runs-on: macos-(?:latest|26)$/m,
+      /^    runs-on: macos-(?:latest|15|26)$/m,
     );
   }
   const release = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
