@@ -55,15 +55,18 @@ export async function seedLeadAwaitingWorkers(workerCount: number): Promise<Lead
       const workspace = await seedWorkspace({ repoPrefix: `waiting-worker-${index}-` });
       workspaces.push(workspace);
       const response = await mcp.callTool({
-        name: "create_agent",
+        name: "paseo_tool_call",
         arguments: {
-          serverId: getServerId(),
-          workspaceId: workspace.workspaceId,
-          title: `Worker ${index}`,
-          provider: "mock/e2e-fast-stream",
-          settings: { modeId: "load-test" },
-          initialPrompt: `Please hold a running shell tool call for ${HOLD_WORKER_MS}ms.`,
-          notifyOnFinish: true,
+          name: "create_agent",
+          arguments: {
+            serverId: getServerId(),
+            workspaceId: workspace.workspaceId,
+            title: `Worker ${index}`,
+            provider: "mock/e2e-fast-stream",
+            settings: { modeId: "load-test" },
+            initialPrompt: `Please hold a running shell tool call for ${HOLD_WORKER_MS}ms.`,
+            notifyOnFinish: true,
+          },
         },
       });
       expect(response, `create worker ${index}`).not.toMatchObject({ isError: true });

@@ -6088,7 +6088,11 @@ class ClaudeAgentSession implements AgentSession {
         // persisted/reopen model and expose the provider-reported value in
         // `runtimeModel` below. Replacing the pin here makes the next picker
         // open select the older family model again.
-        if (!this.config.model && !this.lastOptionsModel) {
+        const configuredModel = this.config.model ?? this.lastOptionsModel;
+        const normalizedConfiguredModel = normalizeClaudeRuntimeModelId(configuredModel);
+        const hasConcreteConfiguredModel =
+          typeof configuredModel === "string" && normalizedConfiguredModel === configuredModel;
+        if (!hasConcreteConfiguredModel) {
           this.lastOptionsModel = normalizedRuntimeModel;
         }
       } else if (!this.lastOptionsModel) {

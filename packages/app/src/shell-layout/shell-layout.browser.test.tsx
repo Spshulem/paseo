@@ -662,7 +662,8 @@ describe("Phase 3 persistent RegionSlot, LeftSidebar, WorkspaceCenterColumn, and
       expect(listScroll).not.toBeNull();
       expect(topScrim).not.toBeNull();
       expect(firstHeaderTitle).not.toBeNull();
-      expect(topScrim!.getBoundingClientRect().height).toBe(16);
+      expect(container.querySelector('[data-testid="sidebar-nav-rows"]')).not.toBeNull();
+      expect(topScrim!.getBoundingClientRect().height).toBe(8);
       expect(getComputedStyle(topScrim!).pointerEvents).toBe("none");
       // Resting section header sits completely clear of the top dissolve scrim at scroll y = 0.
       expect(firstHeaderTitle!.getBoundingClientRect().top).toBeGreaterThanOrEqual(

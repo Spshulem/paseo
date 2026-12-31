@@ -27,16 +27,28 @@ test("an attended MCP caller can discover and supply a cross-provider child mode
         { requestInit: { headers: { Authorization: `Bearer ${localToken}` } } },
       ),
     );
-    const { tools } = await mcp.listTools();
-    const create = tools.find((tool) => tool.name === "create_agent");
-    expect.soft(create?.description).toContain("settings.modeId");
+    const discovered = await mcp.callTool({
+      name: "paseo_tool_search",
+      arguments: { query: "create_agent" },
+    });
+    expect(discovered.structuredContent).toMatchObject({
+      tools: expect.arrayContaining([
+        expect.objectContaining({
+          name: "create_agent",
+          description: expect.stringContaining("settings.modeId"),
+        }),
+      ]),
+    });
 
     const args = {
       provider: "codex/gpt-5.4-mini",
       title: "Cross-provider child",
       initialPrompt: "Reply with OK",
     };
-    const refused = await mcp.callTool({ name: "create_agent", arguments: args });
+    const refused = await mcp.callTool({
+      name: "paseo_tool_call",
+      arguments: { name: "create_agent", arguments: args },
+    });
     expect(refused.isError).toBe(true);
     expect.soft(refused.content).toEqual([
       expect.objectContaining({
@@ -47,16 +59,22 @@ test("an attended MCP caller can discover and supply a cross-provider child mode
     expect((await ctx.client.fetchAgents({ subscribe: {} })).entries).toHaveLength(1);
 
     const inspected = await mcp.callTool({
-      name: "inspect_provider",
-      arguments: { provider: "codex" },
+      name: "paseo_tool_call",
+      arguments: {
+        name: "inspect_provider",
+        arguments: { provider: "codex" },
+      },
     });
     expect(inspected.isError).not.toBe(true);
     expect(inspected.structuredContent).toMatchObject({
       modes: expect.arrayContaining([expect.objectContaining({ id: "auto" })]),
     });
     const created = await mcp.callTool({
-      name: "create_agent",
-      arguments: { ...args, settings: { modeId: "auto" } },
+      name: "paseo_tool_call",
+      arguments: {
+        name: "create_agent",
+        arguments: { ...args, settings: { modeId: "auto" } },
+      },
     });
     expect(created.isError).not.toBe(true);
     expect(created.structuredContent).toMatchObject({ type: "codex", currentModeId: "auto" });
@@ -121,7 +139,10 @@ async function connectAgentMcp(
 }
 
 async function callTool(mcp: Client, name: string, args: Record<string, unknown>) {
-  const result = await mcp.callTool({ name, arguments: args });
+  const result = await mcp.callTool({
+    name: "paseo_tool_call",
+    arguments: { name, arguments: args },
+  });
   return result.isError ? { error: result.content } : result.structuredContent;
 }
 

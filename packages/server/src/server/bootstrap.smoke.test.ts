@@ -1779,7 +1779,10 @@ test.each(["reject", "stall"] as const)(
       );
       run = handle.daemon.agentManager.runAgent(agent.id, "keep working").catch(() => undefined);
       await processReady;
-      expect(handle.daemon.agentManager.getAgent(agent.id)?.lifecycle).toBe("running");
+      // Child stdout can arrive before the manager processes the turn-start event.
+      await expect
+        .poll(() => handle.daemon.agentManager.getAgent(agent.id)?.lifecycle, { timeout: 3_000 })
+        .toBe("running");
       const peer = await handle.daemon.agentManager.createAgent(
         { provider: "codex", cwd: handle.paseoHome, modeId: "full-access" },
         undefined,

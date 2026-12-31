@@ -672,7 +672,10 @@ test.describe("Mobile sidebar panelState transition", () => {
     await expectMobileAgentSidebarVisible(page);
 
     // The Paseo logo leads the phone list on the close button's line.
-    const logo = await page.locator('[data-testid="sidebar-phone-logo"]:visible').boundingBox();
+    const logoSlot = page.getByTestId("sidebar-phone-logo");
+    await expect(logoSlot).toBeVisible();
+    await expect(page.getByTestId("sidebar-close")).toBeVisible();
+    const logo = await logoSlot.boundingBox();
     const closeButton = await page.getByTestId("sidebar-close").boundingBox();
     if (!logo || !closeButton) throw new Error("phone logo and close button must render");
     expect(closeButton.x).toBeGreaterThanOrEqual(logo.x + logo.width);

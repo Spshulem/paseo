@@ -1,6 +1,7 @@
 import React from "react";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { ArchivedWorkspacePayload } from "@getpaseo/protocol/messages";
+import { ToastProvider } from "@/contexts/toast-context";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/data/query-client";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
@@ -275,9 +276,11 @@ function FullscreenProviders({ children }: { children: React.ReactNode }) {
   return (
     <EnvironmentProviders>
       <KeyboardShiftProvider>
-        <CoreRegistriesProvider>
-          <CommandCenterProvider>{children}</CommandCenterProvider>
-        </CoreRegistriesProvider>
+        <ToastProvider>
+          <CoreRegistriesProvider>
+            <CommandCenterProvider>{children}</CommandCenterProvider>
+          </CoreRegistriesProvider>
+        </ToastProvider>
       </KeyboardShiftProvider>
     </EnvironmentProviders>
   );

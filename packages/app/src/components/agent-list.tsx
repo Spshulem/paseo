@@ -199,11 +199,12 @@ function SessionRow({
   const pressableStyle = useCallback(
     ({ pressed, hovered = false }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.row,
+      isMobile && styles.compactRow,
       isSelected && styles.rowSelected,
       Boolean(hovered) && styles.rowHovered,
       pressed && styles.rowPressed,
     ],
-    [isSelected],
+    [isSelected, isMobile],
   );
 
   const handlePress = useCallback(() => onPress(agent), [onPress, agent]);
@@ -240,7 +241,7 @@ function SessionRow({
           <HighlightedText
             text={workspaceName || projectName}
             ranges={workspaceName ? ranges.workspace : ranges.project}
-            style={styles.workspaceTitleText}
+            style={styles.workspaceTitleText(isMobile)}
             numberOfLines={1}
             testID={`agent-row-workspace-${agent.serverId}-${agent.id}`}
           />
@@ -495,7 +496,7 @@ export function AgentList({
       <FlatList
         data={flatItems}
         style={styles.list}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={styles.listContent(isMobile)}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
@@ -548,15 +549,12 @@ const styles = StyleSheet.create((theme) => ({
     flex: 1,
     minHeight: 0,
   },
-  listContent: {
-    paddingHorizontal: {
-      xs: theme.spacing[3],
-      md: theme.spacing[6],
-    },
+  listContent: (compact: boolean) => ({
+    paddingHorizontal: compact ? theme.spacing[3] : theme.spacing[6],
     paddingTop: theme.spacing[4],
     paddingBottom: theme.spacing[6],
     gap: theme.spacing[1],
-  },
+  }),
   sectionHeading: {
     marginTop: theme.spacing[2],
     flexDirection: "row",
@@ -575,14 +573,10 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     paddingVertical: theme.spacing[2],
     paddingHorizontal: theme.spacing[3],
-    borderRadius: {
-      xs: theme.borderRadius.lg,
-      md: 0,
-    },
-    marginBottom: {
-      xs: theme.spacing[1],
-      md: 0,
-    },
+  },
+  compactRow: {
+    borderRadius: theme.borderRadius.lg,
+    marginBottom: theme.spacing[1],
   },
   rowContent: {
     flex: 1,
@@ -606,12 +600,12 @@ const styles = StyleSheet.create((theme) => ({
   providerIconWrap: {
     flexShrink: 0,
   },
-  workspaceTitleText: {
-    flexShrink: { xs: 1, md: 0 },
-    maxWidth: { xs: "100%", md: 320 },
+  workspaceTitleText: (compact: boolean) => ({
+    flexShrink: compact ? 1 : 0,
+    maxWidth: compact ? ("100%" as const) : 320,
     fontSize: theme.fontSize.base,
     color: theme.colors.foreground,
-  },
+  }),
   rowMetaRow: {
     flexDirection: "row",
     alignItems: "center",

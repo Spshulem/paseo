@@ -360,7 +360,10 @@ test(
       );
 
       const call = async (name: string, args: Record<string, unknown>) => {
-        const res = await mcp!.callTool({ name, arguments: args });
+        const res = await mcp!.callTool({
+          name: "paseo_tool_call",
+          arguments: { name, arguments: args },
+        });
         expect(res.isError, JSON.stringify(res)).not.toBe(true);
         const text = res.content[0]?.type === "text" ? res.content[0].text : "";
         expect(text).not.toContain("_ids=");

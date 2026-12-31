@@ -3664,6 +3664,23 @@ describe("ClaudeAgentSession context window usage", () => {
     }
   });
 
+  test("resolves a Claude alias to the concrete runtime model", async () => {
+    const session = await createSessionForTurns(
+      [[{ ...createInitMessage(), model: "claude-opus-5-6" }, createSuccessResult()]],
+      { model: "opus" },
+    );
+
+    try {
+      await collectStreamEvents(session);
+      expect(await session.getRuntimeInfo()).toMatchObject({
+        model: "claude-opus-5-6",
+        extra: { runtimeModel: "claude-opus-5-6" },
+      });
+    } finally {
+      await session.close();
+    }
+  });
+
   function createQueryFactoryForTurns(
     turns: Array<Array<Record<string, unknown>>>,
     options?: QueryFactoryForTurnsOptions,

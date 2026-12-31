@@ -26,7 +26,7 @@ import {
   openPhoneMoreSheet,
 } from "../support/helpers/phone-sidebar";
 
-// These lines hold all seven actions: the Usage icon is in the line while the Usage item is off.
+// These lines hold all six actions: the Usage icon is in the line while the Usage item is off.
 test.beforeEach(async ({ page }) => {
   await seedSidebarFooterPreferences(page, [{ key: "usage", visible: false }]);
 });
@@ -37,12 +37,11 @@ const ALL_INLINE = [
   "sidebar-add-project",
   "sidebar-usage-icon",
   "sidebar-hosts-trigger",
-  "sidebar-schedules",
   "sidebar-archived",
   "sidebar-help",
   "sidebar-settings",
 ];
-// Seven 44pt buttons and the row's padding need 324pt; 200pt holds three and the caret.
+// Six 44pt buttons and the row's padding need 280pt; 200pt holds three and the caret.
 const NARROW_TOUCH_LINE = [
   "sidebar-add-project",
   "sidebar-hosts-trigger",
@@ -64,12 +63,7 @@ test.describe("Sidebar footer on a touch screen", () => {
 
     await test.step("Help opens as a page of the overflow menu", async () => {
       await openFooterOverflow(page);
-      await expectFooterOverflowActions(page, [
-        "Usage",
-        "Schedules",
-        "Archived",
-        "Help and support",
-      ]);
+      await expectFooterOverflowActions(page, ["Usage", "Archived", "Help and support"]);
       await chooseFooterOverflowAction(page, "Help and support");
       await expect(page.getByRole("menuitem", { name: "What's new" })).toBeVisible();
       await expect(page.getByTestId("sidebar-help-menu")).toHaveCount(0);
@@ -96,7 +90,7 @@ test.describe("Sidebar footer on a touch screen", () => {
     });
   });
 
-  test("a wide-enough sidebar keeps all seven actions inline", async ({ page }) => {
+  test("a wide-enough sidebar keeps all six actions inline", async ({ page }) => {
     await seedDockedSidebarWidth(page, 326);
     await gotoAppShell(page);
     await expectFooterLine(page, { testIDs: ALL_INLINE, controlSize: TOUCH_CONTROL });

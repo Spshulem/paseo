@@ -635,7 +635,7 @@ test("website tests run in their own website-gated job without blocking typechec
 test("eight Playwright shards share three-worker coverage", () => {
   const source = readFileSync(ciWorkflowPath, "utf8");
   const jobs = jobBlocks(source);
-  assert.equal(jobs.size, 24);
+  assert.equal(jobs.size, 25);
   const webBundle = jobs.get("web-bundle")?.join("\n") ?? "";
   assert.match(webBundle, /^    needs: changes$/m);
   assert.match(
@@ -1148,16 +1148,14 @@ test("workflows avoid retired macOS 14 runners", () => {
   }
 });
 
-test("macOS jobs use latest runners while preserving release architectures", () => {
-  for (const [workflow, jobId] of [
-    [ciWorkflowPath, "server-tests-macos"],
-    [nixWorkflowPath, "build-desktop-darwin"],
-  ]) {
-    assert.match(
-      jobBlocks(readFileSync(workflow, "utf8")).get(jobId).join("\n"),
-      /^    runs-on: macos-latest$/m,
-    );
-  }
+test("file observation has a portable PR lane and a manual macOS lane", () => {
+  const ciJobs = jobBlocks(readFileSync(ciWorkflowPath, "utf8"));
+  assert.match(ciJobs.get("server-tests-macos").join("\n"), /^    runs-on: ubuntu-latest$/m);
+  assert.match(ciJobs.get("server-tests-macos-manual").join("\n"), /^    runs-on: macos-15$/m);
+  assert.match(
+    jobBlocks(readFileSync(nixWorkflowPath, "utf8")).get("build-desktop-darwin").join("\n"),
+    /^    runs-on: macos-(?:latest|15|26)$/m,
+  );
   const release = readFileSync(new URL(".github/workflows/desktop-release.yml", repoRoot), "utf8");
   assert.match(release, /runner: macos-latest\n\s+electron_arch: arm64/);
   // GitHub has no standard macos-latest-intel alias; use the newest Intel image.

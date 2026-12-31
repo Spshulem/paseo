@@ -437,7 +437,15 @@ async function connectBrowserToolClient(daemonPort, paseoHome, callerAgentId) {
     ),
     { requestInit: readLocalCredentialHeaders(paseoHome) },
   );
-  return experimental_createMCPClient({ transport });
+  const client = await experimental_createMCPClient({ transport });
+  return {
+    callTool: ({ name, args }) =>
+      client.callTool({
+        name: "paseo_tool_call",
+        args: { name, arguments: args },
+      }),
+    close: () => client.close(),
+  };
 }
 
 async function openBrowserWorkspace(page, workspaceKey) {

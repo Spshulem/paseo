@@ -490,7 +490,7 @@ test.describe("Plugin sidebar items", () => {
     await expect(page.getByTestId("sidebar-global-new-workspace")).toBeVisible();
   });
 
-  test("the top bar New workspace button advertises its shortcut and opens New workspace", async ({
+  test("the New workspace row advertises its shortcut and opens New workspace", async ({
     page,
   }) => {
     await page.setViewportSize(WIDE);
@@ -499,8 +499,8 @@ test.describe("Plugin sidebar items", () => {
     const newWorkspace = visibleTestId(page, "sidebar-global-new-workspace");
     await expect(newWorkspace).toBeVisible({ timeout: 30_000 });
     await newWorkspace.hover();
-    const tooltip = page.getByTestId("sidebar-global-new-workspace-tooltip");
-    await expect(tooltip.getByText("Ctrl+N", { exact: true })).toBeVisible();
+    const row = newWorkspace.locator("xpath=../..");
+    await expect(row.getByText("Ctrl+N", { exact: true })).toBeVisible();
     await qaScreenshot(page, "phase7-header-row-hint", newWorkspace.locator("xpath=../.."));
     await newWorkspace.click();
     await expect(page).toHaveURL(/\/new(\?|$)/);
@@ -540,8 +540,8 @@ test.describe("Plugin sidebar items", () => {
         page,
         "sidebar-global-new-workspace",
       ).boundingBox())!;
-      expect(newWorkspaceBox.y).toBeLessThan(entryBox.y);
-      expect(entryBox.y).toBeLessThan(deploysBox.y);
+      expect(entryBox.y).toBeLessThan(newWorkspaceBox.y);
+      expect(newWorkspaceBox.y).toBeLessThan(deploysBox.y);
     });
 
     await test.step("the row opens its surface on its own sidebar route and highlights", async () => {
